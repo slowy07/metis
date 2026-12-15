@@ -21,6 +21,8 @@ struct WorkflowConfig {
   bool install_clang_format = false;
   bool install_clang_tidy = false;
   std::string binary_path = "./metis";
+  // Pinned toolchain id, empty when the project pins nothing.
+  std::string toolchain;
 };
 
 // Checks if the config requires clang-format/clang-tidy installation in CI.

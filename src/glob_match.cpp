@@ -4,11 +4,11 @@
 
 // Simple glob pattern matching for file paths.
 // Supports three patterns:
-//   *.ext     — matches files with the given extension
-//   prefix/** — matches files under a directory
-//   **/suffix — matches files ending with the suffix
-//   exact     — exact string match
-//   prefix    — matches files starting with the prefix
+//   *.ext     - matches files with the given extension
+//   prefix/** - matches files under a directory
+//   **/suffix - matches files ending with the suffix
+//   exact     - exact string match
+//   prefix    - matches files starting with the prefix
 // lazy: doesn't support ? or [character classes]. Nobody has asked for them.
 [[nodiscard]] bool metis::util::glob_match(std::string_view file,
                                            std::string_view pattern) noexcept {

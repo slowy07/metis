@@ -1,6 +1,7 @@
 #include "metis/application/generate_workflow_use_case.hpp"
 
 #include <filesystem>
+#include <string_view>
 
 #include "metis/domain/workflow.hpp"
 
@@ -12,9 +13,11 @@ GenerateWorkflowUseCase::GenerateWorkflowUseCase(
 
 bool GenerateWorkflowUseCase::execute(const domain::config::ProjectConfig& cfg,
                                       const std::filesystem::path& repo_root,
-                                      domain::workflow::Platform platform) {
+                                      domain::workflow::Platform platform,
+                                      std::string_view toolchain_pin) {
   domain::workflow::WorkflowConfig wf_cfg;
   wf_cfg.platform = platform;
+  wf_cfg.toolchain = toolchain_pin;
   auto content = domain::workflow::generate_workflow(cfg, wf_cfg);
 
   std::filesystem::path dir;

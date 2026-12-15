@@ -116,7 +116,7 @@ bool ArgParser::try_subcommand() {
 
 // Applies the option at index i (value store or flag store), consuming its
 // value argument when required. Unknown options are tolerated while a
-// subcommand is active — those own their flags.
+// subcommand is active - those own their flags.
 bool ArgParser::apply_option(size_t& i) {
   std::string_view arg = args_[i];
   auto opt_it = std::ranges::find_if(
@@ -264,7 +264,7 @@ void ArgParser::show_subcommand_help(std::string_view name) const {
     return;
   }
 
-  std::cout << app_name_ << " " << presentation::Console::green(name) << " — " << it->description
+  std::cout << app_name_ << " " << presentation::Console::green(name) << " - " << it->description
             << "\n\n";
 
   if (!it->help_text.empty()) {

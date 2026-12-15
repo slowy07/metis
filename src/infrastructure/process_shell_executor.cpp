@@ -185,7 +185,7 @@ domain::ports::CapturedResult ProcessShellExecutor::exec_captured(const std::str
 }
 
 // Checks if a command exists in PATH.
-// lazy: duplicates util::command_exists() — one should be deleted.
+// lazy: duplicates util::command_exists() - one should be deleted.
 // Uses `where` on Windows, `access(X_OK)` on Unix.
 // If the command contains '/', checks it as an absolute path directly.
 bool ProcessShellExecutor::command_exists(const std::string& cmd) {

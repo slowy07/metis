@@ -133,9 +133,9 @@ set(METIS_SOURCES
   $<$<NOT:$<PLATFORM_ID:Windows>>:src/domain/workspace.cpp>
   src/application/init_use_case.cpp
   src/application/install_use_case.cpp
+  src/application/system_package_install_use_case.cpp
   src/application/run_checks_use_case.cpp
   src/application/generate_workflow_use_case.cpp
-  src/application/install_toolchain_use_case.cpp
   src/application/list_compilers_use_case.cpp
   src/application/resolve_toolchain_use_case.cpp
   src/application/switch_toolchain_use_case.cpp
@@ -162,9 +162,7 @@ set(METIS_SOURCES
   src/infrastructure/process_shell_executor.cpp
   src/infrastructure/os_file_system.cpp
   src/infrastructure/cli_git_repository.cpp
-  src/infrastructure/curl_http_client.cpp
   src/infrastructure/posix_toolchain_provider.cpp
-  src/infrastructure/tar_archive_extractor.cpp
   src/infrastructure/toolchain_factory.cpp
   src/infrastructure/compiler/path_compiler_detector.cpp
   src/infrastructure/compiler/process_compiler_prober.cpp
@@ -172,7 +170,6 @@ set(METIS_SOURCES
   src/infrastructure/compiler/toml_toolchain_config_repository.cpp
   src/infrastructure/compiler/env_manager.cpp
   src/infrastructure/windows_gcc_provider.cpp
-  src/infrastructure/zip_archive_extractor.cpp
   src/infrastructure/check_cache.cpp
   src/infrastructure/workspace_resolver.cpp
   src/infrastructure/cmake_dependency_provider.cpp
@@ -205,17 +202,15 @@ set(METIS_HEADERS
   include/metis/domain/ports/shell_executor.hpp
   include/metis/domain/ports/file_system.hpp
   include/metis/domain/ports/toolchain_provider.hpp
-  include/metis/domain/ports/http_client.hpp
-  include/metis/domain/ports/archive_extractor.hpp
   include/metis/domain/ports/git_repository.hpp
   include/metis/domain/ports/dependency_manifest_editor.hpp
   include/metis/domain/ports/dependency_parser.hpp
   include/metis/domain/ports/dependency_version_checker.hpp
   include/metis/application/init_use_case.hpp
   include/metis/application/install_use_case.hpp
+  include/metis/application/system_package_install_use_case.hpp
   include/metis/application/run_checks_use_case.hpp
   include/metis/application/generate_workflow_use_case.hpp
-  include/metis/application/install_toolchain_use_case.hpp
   include/metis/application/list_compilers_use_case.hpp
   include/metis/application/resolve_toolchain_use_case.hpp
   include/metis/application/switch_toolchain_use_case.hpp
@@ -243,9 +238,7 @@ set(METIS_HEADERS
   include/metis/infrastructure/process_shell_executor.hpp
   include/metis/infrastructure/os_file_system.hpp
   include/metis/infrastructure/cli_git_repository.hpp
-  include/metis/infrastructure/curl_http_client.hpp
   include/metis/infrastructure/posix_toolchain_provider.hpp
-  include/metis/infrastructure/tar_archive_extractor.hpp
   include/metis/infrastructure/toolchain_factory.hpp
   include/metis/infrastructure/compiler/path_compiler_detector.hpp
   include/metis/infrastructure/compiler/process_compiler_prober.hpp
@@ -254,7 +247,6 @@ set(METIS_HEADERS
   include/metis/infrastructure/compiler/env_manager.hpp
   include/metis/infrastructure/windows_clang_provider.hpp
   include/metis/infrastructure/windows_gcc_provider.hpp
-  include/metis/infrastructure/zip_archive_extractor.hpp
   include/metis/infrastructure/check_cache.hpp
   include/metis/infrastructure/workspace_resolver.hpp
   include/metis/infrastructure/cmake_dependency_provider.hpp

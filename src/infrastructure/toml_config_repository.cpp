@@ -264,7 +264,7 @@ domain::config::ProjectConfig TomlConfigRepository::load(const std::filesystem::
 //   2. Fall back to walking up the directory tree looking for .git/
 //
 // The fallback handles cases where git isn't in PATH but .git exists.
-// lazy: duplicates CliGitRepository::find_repo_root() — one should be deleted.
+// lazy: duplicates CliGitRepository::find_repo_root() - one should be deleted.
 std::filesystem::path TomlConfigRepository::find_git_root() {
   try {
     std::string out = shell_->exec("git rev-parse --show-toplevel");

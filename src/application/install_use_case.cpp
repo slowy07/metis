@@ -186,14 +186,15 @@ InstallUseCase::InstallUseCase(std::unique_ptr<domain::ports::IFileSystem> file_
 // Installs pre-commit hook and/or CI workflow files.
 //
 // Three independent install paths based on config:
-//   1. Local hook (.git/hooks/pre-commit) — if generate_local_hook
-//   2. GitHub Actions (.github/workflows/metis.yml) — if generate_gha
-//   3. GitLab CI (.gitlab-ci.yml) — if generate_gitlab_ci
+//   1. Local hook (.git/hooks/pre-commit) - if generate_local_hook
+//   2. GitHub Actions (.github/workflows/metis.yml) - if generate_gha
+//   3. GitLab CI (.gitlab-ci.yml) - if generate_gitlab_ci
 //
 // Each path: validate → create dirs → write file → set permissions (Unix only).
 // Hook permissions are 755 (rwxr-xr-x) so git can execute it.
 InstallResult InstallUseCase::execute(const std::filesystem::path& repo_root,
-                                      const domain::config::ProjectConfig& cfg) {
+                                      const domain::config::ProjectConfig& cfg,
+                                      std::string_view toolchain_pin) {
   InstallResult result;
 
   if (cfg.generate_local_hook) {
@@ -234,6 +235,7 @@ InstallResult InstallUseCase::execute(const std::filesystem::path& repo_root,
 
   if (cfg.generate_gha) {
     domain::workflow::WorkflowConfig wf_cfg;
+    wf_cfg.toolchain = toolchain_pin;
     auto wf_content = domain::workflow::generate_github_actions(cfg, wf_cfg);
 
     auto wf_dir = repo_root / ".github" / "workflows";
@@ -255,6 +257,7 @@ InstallResult InstallUseCase::execute(const std::filesystem::path& repo_root,
   if (cfg.generate_gitlab_ci) {
     domain::workflow::WorkflowConfig wf_cfg;
     wf_cfg.platform = domain::workflow::Platform::GitLabCI;
+    wf_cfg.toolchain = toolchain_pin;
     auto wf_content = domain::workflow::generate_workflow(cfg, wf_cfg);
 
     auto wf_path = repo_root / ".gitlab-ci.yml";

@@ -28,6 +28,48 @@ class InstallTest : public ::testing::Test {
   std::filesystem::path hooks_dir;
 };
 
+TEST_F(InstallTest, WorkflowContainsPinnedToolchainStep) {
+  auto fs = std::make_unique<infrastructure::OsFileSystem>();
+  auto shell_for_git = std::make_unique<infrastructure::ProcessShellExecutor>();
+  auto git_repo = std::make_unique<infrastructure::CliGitRepository>(std::move(shell_for_git));
+
+  application::InstallUseCase install_use_case(std::move(fs), std::move(git_repo));
+
+  domain::config::ProjectConfig cfg;
+  cfg.project_name = "test";
+  cfg.generate_local_hook = false;
+  cfg.generate_gha = true;
+
+  auto result = install_use_case.execute(test_root, cfg, "gcc-13.2.0");
+
+  EXPECT_TRUE(result.workflow_installed);
+
+  std::ifstream file(test_root / ".github" / "workflows" / "metis.yml");
+  std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+  EXPECT_NE(content.find("./metis toolchain install gcc@13"), std::string::npos);
+}
+
+TEST_F(InstallTest, WorkflowOmitsStepWithoutPin) {
+  auto fs = std::make_unique<infrastructure::OsFileSystem>();
+  auto shell_for_git = std::make_unique<infrastructure::ProcessShellExecutor>();
+  auto git_repo = std::make_unique<infrastructure::CliGitRepository>(std::move(shell_for_git));
+
+  application::InstallUseCase install_use_case(std::move(fs), std::move(git_repo));
+
+  domain::config::ProjectConfig cfg;
+  cfg.project_name = "test";
+  cfg.generate_local_hook = false;
+  cfg.generate_gha = true;
+
+  auto result = install_use_case.execute(test_root, cfg);
+
+  EXPECT_TRUE(result.workflow_installed);
+
+  std::ifstream file(test_root / ".github" / "workflows" / "metis.yml");
+  std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+  EXPECT_EQ(content.find("toolchain install"), std::string::npos);
+}
+
 TEST_F(InstallTest, InstallCreatesHookFile) {
   auto fs = std::make_unique<infrastructure::OsFileSystem>();
   auto shell_for_git = std::make_unique<infrastructure::ProcessShellExecutor>();

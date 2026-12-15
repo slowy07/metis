@@ -126,12 +126,23 @@ std::vector<domain::compiler::Compiler> PathCompilerDetector::detect() const {
   auto dirs = split_path();
   std::vector<domain::compiler::Compiler> result;
   std::set<std::filesystem::path> seen_cxx;
+  std::set<std::string> seen_id;
 
-  const std::vector<std::pair<std::string, std::string>> pairs = {
+  std::vector<std::pair<std::string, std::string>> pairs = {
       {"gcc", "g++"},
       {"clang", "clang++"},
       {"cc", "c++"},
   };
+  // Versioned names: Debian/Ubuntu ship g++-13 alongside gcc-13, Homebrew
+  // ships gcc@13, Fedora ships gcc13. Probe a bounded range of majors.
+  // ponytail: range stops at gcc 20 / clang 20; widen it when a versioned-only
+  // install above the cap shows up on a real machine.
+  for (int major = 7; major <= 20; ++major) {
+    pairs.emplace_back("gcc-" + std::to_string(major), "g++-" + std::to_string(major));
+  }
+  for (int major = 11; major <= 20; ++major) {
+    pairs.emplace_back("clang-" + std::to_string(major), "clang++-" + std::to_string(major));
+  }
 
   for (const auto& [cc_name, cxx_name] : pairs) {
     auto cc = find_executable(dirs, cc_name);
@@ -158,17 +169,27 @@ std::vector<domain::compiler::Compiler> PathCompilerDetector::detect() const {
 
     auto probed = prober_.probe(canonical_cxx);
     auto family = family_from_cxx(cxx_name);
-    if (family == domain::compiler::CompilerFamily::kUnknown) {
-      if (probed.version.raw.find("clang") != std::string::npos) {
+    // Apple's clang reports "Apple clang version x.y.z"; the binary name alone
+    // cannot tell it apart from upstream clang.
+    if (probed.version_line.find("Apple clang") != std::string::npos) {
+      family = domain::compiler::CompilerFamily::kAppleClang;
+    } else if (family == domain::compiler::CompilerFamily::kUnknown) {
+      if (probed.version_line.find("clang") != std::string::npos) {
         family = domain::compiler::CompilerFamily::kClang;
-      } else if (probed.version.raw.find("GCC") != std::string::npos ||
-                 probed.version.raw.find("g++") != std::string::npos) {
+      } else if (probed.version_line.find("GCC") != std::string::npos ||
+                 probed.version_line.find("g++") != std::string::npos) {
         family = domain::compiler::CompilerFamily::kGcc;
       }
     }
 
     domain::compiler::Compiler compiler;
     compiler.id = make_id(family, probed.version.raw);
+    // Plain names are probed first, so a default compiler wins over a
+    // versioned alias that reports the same version.
+    if (seen_id.contains(compiler.id)) {
+      continue;
+    }
+    seen_id.insert(compiler.id);
     compiler.family = family;
     compiler.version = probed.version;
     compiler.cc = canonical_cc;

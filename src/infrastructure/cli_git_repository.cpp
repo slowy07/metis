@@ -68,13 +68,15 @@ std::vector<std::string> CliGitRepository::list_all_files(const std::filesystem:
 // Finds the git repository root.
 // Strategy: try `git rev-parse --show-toplevel` first, then walk up
 // the directory tree looking for .git/.
-// lazy: duplicates TomlConfigRepository::find_git_root() — one should be deleted.
+// lazy: duplicates TomlConfigRepository::find_git_root() - one should be deleted.
 std::filesystem::path CliGitRepository::find_repo_root(const std::filesystem::path& start) {
   try {
     std::string cmd = "git -C " + util::shell_escape(start.string()) + " rev-parse --show-toplevel";
-    std::string out = shell_->exec(cmd);
-    if (!out.empty()) {
-      return {out};
+    // exec_captured keeps git's "not a repository" message off stderr;
+    // only a zero exit counts as a found root.
+    const auto res = shell_->exec_captured(cmd);
+    if (res.exit_code_ == 0 && !res.output_.empty()) {
+      return {res.output_.substr(0, res.output_.find('\n'))};
     }
   } catch (const std::exception&) {
     // fallthrough

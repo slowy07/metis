@@ -197,7 +197,7 @@ TEST(ArgParserTest, GlobalFlagDefaultsToFalse) {
   bool verbose = false;
   parser.add_flag("-V", "--verbose", "Verbose", verbose);
 
-  // No flag present — nothing else to trigger help; use a global option arg.
+  // No flag present - nothing else to trigger help; use a global option arg.
   std::string config;
   parser.add_option("-c", "--config", "Config", config, std::string(""));
 
@@ -219,7 +219,7 @@ TEST(ArgParserTest, UnknownOptionRejectedWithoutSubcommand) {
 }
 
 TEST(ArgParserTest, SubcommandOwnsItsFlags) {
-  // When a subcommand matches, parse() stops applying options — the
+  // When a subcommand matches, parse() stops applying options - the
   // subcommand handler owns the remaining flags.
   ArgParser parser("app", "desc");
   parser.add_subcommand("run", "Run");

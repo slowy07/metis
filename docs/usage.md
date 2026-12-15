@@ -25,7 +25,7 @@ Exit code `0` = all checks passed, non-zero = at least one failed.
 | `run` | Execute configured checks on files |
 | `generate-gha` | Write `.github/workflows/metis.yml` |
 | `generate-gitlab` | Write `.gitlab-ci.yml` |
-| `install-compiler` | Download and install a C++ toolchain |
+| `toolchain install` | Install a C++ toolchain through the system package manager (`metis toolchain install gcc@13 [--dry-run]`) |
 | `test` | Run ctest and optional coverage checks |
 | `sanitizer` | Run sanitizer checks (ASan, UBSan, TSan, LSan) |
 | `deps` | Check and manage dependencies (Conan, vcpkg, CMake FetchContent): inspect, tree/graph, check updates, add/remove/update |

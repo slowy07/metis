@@ -30,10 +30,10 @@ set(TEST_SOURCES
   test_precommit_domain.cpp
   test_sanitizer_checks.cpp
   test_security_checks.cpp
-  test_sha256_verification.cpp
+  test_system_package_install.cpp
   test_test_checks_use_case.cpp
-  test_toolchain_install.cpp
   test_tooling_config.cpp
+  test_workflow_generation.cpp
   test_workspace.cpp
 )
 

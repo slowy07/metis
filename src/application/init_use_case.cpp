@@ -25,12 +25,12 @@ InitUseCase::InitUseCase(std::unique_ptr<infrastructure::TomlConfigRepository> c
 // Main entry point for project initialization.
 //
 // Generates configuration files based on InitOptions:
-//   1. .metis.toml  — always (main config)
-//   2. .clang-format        — always (formatter config)
-//   3. .clang-tidy          — if --enable-clang-tidy
-//   4. src/main.cpp         — if --generate-src (default with --enable-cmake)
-//   5. CMakeLists.txt       — if --enable-cmake
-//   6. conanfile.py         — if --enable-conan (requires --enable-cmake)
+//   1. .metis.toml  - always (main config)
+//   2. .clang-format        - always (formatter config)
+//   3. .clang-tidy          - if --enable-clang-tidy
+//   4. src/main.cpp         - if --generate-src (default with --enable-cmake)
+//   5. CMakeLists.txt       - if --enable-cmake
+//   6. conanfile.py         - if --enable-conan (requires --enable-cmake)
 //
 // Each file write is independent; failure on one doesn't prevent others.
 // The result struct accumulates paths and any error messages.

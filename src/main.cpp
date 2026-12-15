@@ -6,16 +6,23 @@
 #include <vector>
 
 #include "metis/application/emit_env_use_case.hpp"
+#include "metis/application/generate_workflow_use_case.hpp"
 #include "metis/application/list_compilers_use_case.hpp"
 #include "metis/application/resolve_toolchain_use_case.hpp"
 #include "metis/application/switch_toolchain_use_case.hpp"
+#include "metis/application/system_package_install_use_case.hpp"
 #include "metis/argparse.hpp"
 #include "metis/domain/compiler/compiler.hpp"
+#include "metis/infrastructure/cli_git_repository.hpp"
 #include "metis/infrastructure/compiler/env_manager.hpp"
 #include "metis/infrastructure/compiler/path_compiler_detector.hpp"
 #include "metis/infrastructure/compiler/process_compiler_prober.hpp"
 #include "metis/infrastructure/compiler/toml_compiler_registry.hpp"
 #include "metis/infrastructure/compiler/toml_toolchain_config_repository.hpp"
+#include "metis/infrastructure/os_file_system.hpp"
+#include "metis/infrastructure/process_shell_executor.hpp"
+#include "metis/infrastructure/toml_config_repository.hpp"
+#include "metis/infrastructure/toolchain_factory.hpp"
 #include "metis/presentation/console.hpp"
 
 namespace {
@@ -52,7 +59,7 @@ int run_toolchain(int argc, char** argv) {
   using namespace metis;
 
   if (argc < 3) {
-    std::cerr << "usage: metis toolchain {list|which|use|env} ...\n";
+    std::cerr << "usage: metis toolchain {list|which|use|env|install} ...\n";
     return 1;
   }
 
@@ -124,6 +131,55 @@ int run_toolchain(int argc, char** argv) {
       application::EmitEnvUseCase use_case(list, project_config, global_config, env_manager);
       std::cout << infrastructure::compiler::render_posix_env(use_case.execute(id));
       return 0;
+    }
+
+    if (sub == "install") {
+      if (argc < 4) {
+        std::cerr << "usage: metis toolchain install <compiler[@version]> [--dry-run]\n";
+        return 1;
+      }
+
+      std::string spec = argv[3];
+      bool dry_run = false;
+      for (int i = 4; i < argc; ++i) {
+        if (std::string_view(argv[i]) == "--dry-run") {
+          dry_run = true;
+        } else if (std::string_view(argv[i]).starts_with('-')) {
+          std::cerr << "Error: unknown option: " << argv[i] << "\n"
+                    << "usage: metis toolchain install <compiler[@version]> [--dry-run]\n";
+          return 1;
+        }
+      }
+
+      std::string compiler = spec;
+      std::string version;
+      auto at_pos = spec.find('@');
+      if (at_pos != std::string::npos) {
+        compiler = spec.substr(0, at_pos);
+        version = spec.substr(at_pos + 1);
+      }
+
+      infrastructure::ProcessShellExecutor shell;
+      infrastructure::OsFileSystem fs;
+      auto provider = infrastructure::ToolchainFactory::create(compiler, version, &shell, &fs);
+      if (!provider) {
+        std::cerr << "Error: unsupported compiler: " << compiler << "\n";
+        return 1;
+      }
+
+      application::SystemPackageInstallUseCase use_case(std::move(provider));
+      application::SystemInstallOptions opts;
+      opts.compiler_ = compiler;
+      opts.version_ = version;
+      opts.dry_run_ = dry_run;
+
+      auto result = use_case.execute(opts);
+      if (result.success_) {
+        std::cout << result.message_ << "\n";
+        return 0;
+      }
+      std::cerr << "Error: " << result.message_ << "\n";
+      return 1;
     }
 
     std::cerr << "unknown toolchain subcommand: " << sub << "\n";
@@ -209,20 +265,95 @@ int run_compiler_command(int argc, char** argv) {
   return 1;
 }
 
+// Generates a CI workflow file for one platform. Both subcommands share this:
+// they differ only in the platform enum and the file they end up writing.
+int run_generate_workflow(int argc, char** argv, std::string_view subcmd) {
+  using namespace metis;
+
+  for (int i = 2; i < argc; ++i) {
+    if (std::string_view(argv[i]).starts_with('-')) {
+      std::cerr << "Error: unknown flag '" << argv[i] << "'\n"
+                << "usage: metis " << subcmd << "\n";
+      return 1;
+    }
+    std::cerr << "Error: unexpected argument '" << argv[i] << "'\n"
+              << "usage: metis " << subcmd << "\n";
+    return 1;
+  }
+
+  const bool gitlab = (subcmd == "generate-gitlab");
+  const auto platform = gitlab ? domain::workflow::Platform::GitLabCI
+                               : domain::workflow::Platform::GithubAction;
+
+  try {
+    infrastructure::CliGitRepository git_repo(std::make_unique<infrastructure::ProcessShellExecutor>());
+
+    // Not being in a repo is not an error: generate into the current directory.
+    std::filesystem::path root = std::filesystem::current_path();
+    try {
+      root = git_repo.find_repo_root(root);
+    } catch (const std::exception&) {
+    }
+
+    domain::config::ProjectConfig cfg;
+    const auto config_path = root / ".metis.toml";
+    if (std::filesystem::exists(config_path)) {
+      infrastructure::TomlConfigRepository config_repo(
+          std::make_unique<infrastructure::OsFileSystem>(),
+          std::make_unique<infrastructure::ProcessShellExecutor>());
+      cfg = config_repo.load(config_path);
+    }
+
+    const auto pin = infrastructure::compiler::TomlToolchainConfigRepository(
+                         infrastructure::compiler::find_project_config_path(root))
+                         .default_toolchain()
+                         .value_or("");
+
+    application::GenerateWorkflowUseCase use_case(std::make_unique<infrastructure::OsFileSystem>());
+    const bool ok = use_case.execute(cfg, root, platform, pin);
+    if (!ok) {
+      std::cerr << "Error: failed to write workflow\n";
+      return 1;
+    }
+
+    const auto path = gitlab ? root / ".gitlab-ci.yml" : root / ".github" / "workflows" / "metis.yml";
+    presentation::Console::print_success_block(gitlab ? "GitLab CI workflow generated"
+                                                      : "GitHub Actions workflow generated");
+    presentation::Console::print_bullet(path.string());
+    return 0;
+  } catch (const std::exception& e) {
+    std::cerr << "Error: " << e.what() << "\n";
+    return 1;
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
   metis::ArgParser app("metis", "Fast C++20-powered pre-commit & CI generator");
   app.set_version("0.5.0")
       .add_subcommand("compiler", "Detect, list, and resolve compilers")
-      .add_subcommand("toolchain", "Manage and resolve toolchains");
+      .add_subcommand("toolchain", "Manage and resolve toolchains")
+      .add_subcommand("generate-gha", "Output GitHub Actions workflow")
+      .add_subcommand("generate-gitlab", "Output GitLab CI workflow");
 
   app.set_subcommand_help("toolchain",
                           "Usage:\n"
                           "  metis toolchain list [--installed]\n"
                           "  metis toolchain which <command>\n"
                           "  metis toolchain use <id> [--global]\n"
-                          "  metis toolchain env [id]\n");
+                          "  metis toolchain env [id]\n"
+                          "  metis toolchain install <compiler[@version]> [--dry-run]\n");
+
+  app.set_subcommand_help("generate-gha",
+                          "Usage:\n"
+                          "  metis generate-gha\n\n"
+                          "Writes .github/workflows/metis.yml at the repository root.\n");
+
+  app.set_subcommand_help("generate-gitlab",
+                          "Usage:\n"
+                          "  metis generate-gitlab\n\n"
+                          "Writes .gitlab-ci.yml at the repository root.\n");
 
   if (!app.parse(argc, argv)) {
     return 0;
@@ -234,6 +365,9 @@ int main(int argc, char** argv) {
   }
   if (subcmd == "toolchain") {
     return run_toolchain(argc, argv);
+  }
+  if (subcmd == "generate-gha" || subcmd == "generate-gitlab") {
+    return run_generate_workflow(argc, argv, subcmd);
   }
 
   app.show_help();

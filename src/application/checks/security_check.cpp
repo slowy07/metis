@@ -43,7 +43,7 @@ void SecurityCheck::init_patterns() {
 
   patterns_.push_back({.regex = std::regex(R"(\b(memcpy|memmove|memset)\s*\()"),
                        .category = "unsafe-memory",
-                       .description = "Unsafe memory operation — verify size argument"});
+                       .description = "Unsafe memory operation - verify size argument"});
   patterns_.push_back(
       {.regex =
            std::regex(R"((password|passwd|secret|token|api_key|apikey)\s*=\s*[\"'][^\"']+[\"'])",
@@ -54,7 +54,7 @@ void SecurityCheck::init_patterns() {
   patterns_.push_back(
       {.regex = std::regex(R"(\b(system|popen|execve|execvp|execl|execlp|execv)\s*\()"),
        .category = "suspicious-syscall",
-       .description = "Suspicious system call — validate input sanitization"});
+       .description = "Suspicious system call - validate input sanitization"});
 }
 
 bool SecurityCheck::is_comment_line(std::string_view line) {

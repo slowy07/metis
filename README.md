@@ -64,7 +64,7 @@ metis run --all-files
 | `run` | Execute checks on files (staged by default; `--diff-only` = diff only, `--all-files` = tracked) |
 | `generate-gha` | Write GitHub Actions workflow to `.github/workflows/metis.yml` |
 | `generate-gitlab` | Write GitLab CI workflow to `.gitlab-ci.yml` |
-| `install-compiler` | Download and install a C++ toolchain |
+| `toolchain install` | Install a C++ toolchain through the system package manager (`metis toolchain install gcc@13 [--dry-run]`) |
 | `test` | Run ctest and optional coverage checks |
 | `sanitizer` | Run sanitizer checks (ASan, UBSan, TSan, LSan) |
 | `deps` | Check and manage dependencies (Conan, vcpkg, CMake FetchContent): inspect, tree/graph, check updates, add/remove/update |
@@ -269,6 +269,10 @@ metis generate-gha
 ```
 
 Always writes `.github/workflows/metis.yml` regardless of the `github_actions` config setting.
+
+When a toolchain is pinned in `.metis/toolchains.toml`, the generated workflow runs
+`metis toolchain install <compiler>@<version>` after making `metis` executable and
+before running checks.
 
 ---
 

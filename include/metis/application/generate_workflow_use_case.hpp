@@ -3,6 +3,7 @@
 
 #include <filesystem>
 #include <memory>
+#include <string_view>
 
 #include "metis/domain/config.hpp"
 #include "metis/domain/ports/file_system.hpp"
@@ -32,13 +33,15 @@ class GenerateWorkflowUseCase {
    * @param cfg Project config used to generate workflow
    * @param repo_root Path to the repository root
    * @param platform Traget CI platform. default GithubAction
+   * @param toolchain_pin Pinned toolchain id, empty when nothing is pinned
    *
    * @return true if the workflow was generate success
    * @return false if the workflow generate failed
    */
   [[nodiscard]] bool execute(
       const domain::config::ProjectConfig& cfg, const std::filesystem::path& repo_root,
-      domain::workflow::Platform platform = domain::workflow::Platform::GithubAction);
+      domain::workflow::Platform platform = domain::workflow::Platform::GithubAction,
+      std::string_view toolchain_pin = {});
 
  private:
   /// filesystem abstraction used for all file operations

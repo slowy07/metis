@@ -1,10 +1,12 @@
 #include "metis/util.hpp"
 
+#include <charconv>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <iostream>
 #include <string>
+#include <string_view>
 
 #ifdef _WIN32
 #include <io.h>
@@ -14,8 +16,20 @@
 
 namespace metis::util {
 
+// First numeric component of a version string such as "13.2.1" or
+// "gcc (GCC) 16.2.1". Returns 0 when the string carries no number.
+int major_version(std::string_view value) {
+  const auto pos = value.find_first_of("0123456789");
+  if (pos == std::string_view::npos) {
+    return 0;
+  }
+  int major = 0;
+  std::from_chars(value.data() + pos, value.data() + value.size(), major);
+  return major;
+}
+
 // Checks if a command exists in PATH.
-// lazy: duplicates ProcessShellExecutor::command_exists() — one should be deleted.
+// lazy: duplicates ProcessShellExecutor::command_exists() - one should be deleted.
 // Uses `where` on Windows, `access(X_OK)` on Unix.
 bool command_exists(const std::string& cmd) {
 #ifdef _WIN32

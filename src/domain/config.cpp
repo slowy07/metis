@@ -207,7 +207,7 @@ parallel = true
 }
 
 // Generates config with clang-format + cmake-format checks.
-// lazy: never called — dead code. The cmake format check was added
+// lazy: never called - dead code. The cmake format check was added
 // speculatively but init_use_case.cpp doesn't use this variant.
 std::string generate_default_config_with_cmake(const std::string& project_name,
                                                const std::string& fallback_style) {

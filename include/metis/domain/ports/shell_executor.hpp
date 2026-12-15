@@ -13,7 +13,7 @@ struct CapturedResult {
 
 // Interface for executing shell commands.
 // lazy: only one implementation (ProcessShellExecutor). Same reasoning
-// as IConfigRepository — interface for potential test mocking.
+// as IConfigRepository - interface for potential test mocking.
 struct IShellExecutor {
   virtual ~IShellExecutor() = default;
 

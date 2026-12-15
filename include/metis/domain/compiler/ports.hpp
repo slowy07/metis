@@ -17,6 +17,9 @@ struct EnvVar {
 
 struct ProbedCompiler {
   CompilerVersion version;
+  // First line of --version output, unfiltered. raw is numeric-only for
+  // display and storage; vendor strings such as "Apple clang" live here.
+  std::string version_line;
   CompilerCapabilities capabilities;
 };
 

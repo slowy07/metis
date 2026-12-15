@@ -11,7 +11,6 @@
 #include "metis/domain/ports/dependency_parser.hpp"
 #include "metis/domain/ports/dependency_version_checker.hpp"
 #include "metis/domain/ports/file_system.hpp"
-#include "metis/domain/ports/http_client.hpp"
 
 namespace metis::infrastructure {
 class CMakeDependencyParser : public domain::ports::IDependencyParser {
@@ -34,9 +33,6 @@ class CMakeVersionChecker : public domain::ports::IDependencyVersionChecker {
   [[nodiscard]] std::optional<std::string> latest_version(
       const std::string& package_name) const override;
   [[nodiscard]] std::string source_name() const override;
-
- private:
-  domain::ports::IHttpClient* http_;
 };
 
 class CMakeManifestEditor : public domain::ports::IDependencyManifestEditor {

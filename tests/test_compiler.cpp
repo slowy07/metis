@@ -10,6 +10,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <toml++/toml.hpp>
 #include <utility>
@@ -325,6 +326,70 @@ TEST(PathCompilerDetectorTest, DetectsFakeCompilersFromPath) {
   EXPECT_EQ(compilers[0].family, dc::CompilerFamily::kGcc);
   EXPECT_NE(compilers[0].id.find("gcc-"), std::string::npos);
   EXPECT_TRUE(compilers[0].capabilities.cxx20);
+}
+
+// Writes an executable fake compiler that answers --version with the given
+// line and succeeds at everything else.
+void WriteFakeCompiler(const std::filesystem::path& path, std::string_view version_line) {
+  std::ofstream out(path);
+  out << "#!/bin/sh\n"
+      << "if [ \"$1\" = \"--version\" ]; then echo '" << version_line << "'; exit 0; fi\n"
+      << "if [ \"$1\" = \"-std=c++20\" ]; then exit 0; fi\n"
+      << "exit 0\n";
+  std::error_code err;
+  std::filesystem::permissions(path,
+                               std::filesystem::perms::owner_exec |
+                                   std::filesystem::perms::owner_read |
+                                   std::filesystem::perms::owner_write,
+                               std::filesystem::perm_options::add, err);
+  ASSERT_FALSE(err);
+}
+
+TEST(PathCompilerDetectorTest, DetectsVersionedCompilerFromPath) {
+  ScopedTempDir tmp;
+  WriteFakeCompiler(tmp.path() / "gcc-13", "g++ (GCC) 13.2.1");
+  WriteFakeCompiler(tmp.path() / "g++-13", "g++ (GCC) 13.2.1");
+
+  ScopedEnvVar path("PATH", tmp.path().string());
+  infrastructure::compiler::ProcessCompilerProber prober;
+  infrastructure::compiler::PathCompilerDetector detector(prober);
+  auto compilers = detector.detect();
+
+  ASSERT_EQ(compilers.size(), 1u);
+  EXPECT_EQ(compilers[0].id, "gcc-13.2.1");
+  EXPECT_EQ(compilers[0].family, dc::CompilerFamily::kGcc);
+  EXPECT_EQ(compilers[0].cxx, tmp.path() / "g++-13");
+}
+
+TEST(PathCompilerDetectorTest, VersionedAliasDoesNotDuplicateId) {
+  ScopedTempDir tmp;
+  for (const char* name : {"gcc", "g++", "gcc-13", "g++-13"}) {
+    WriteFakeCompiler(tmp.path() / name, "g++ (GCC) 14.2.0");
+  }
+
+  ScopedEnvVar path("PATH", tmp.path().string());
+  infrastructure::compiler::ProcessCompilerProber prober;
+  infrastructure::compiler::PathCompilerDetector detector(prober);
+  auto compilers = detector.detect();
+
+  ASSERT_EQ(compilers.size(), 1u);
+  EXPECT_EQ(compilers[0].id, "gcc-14.2.0");
+}
+
+TEST(PathCompilerDetectorTest, ClassifiesAppleClangFromVersionOutput) {
+  ScopedTempDir tmp;
+  const std::string version_line = "Apple clang version 15.0.0 (clang-1500.0.0.2.5)";
+  WriteFakeCompiler(tmp.path() / "clang", version_line);
+  WriteFakeCompiler(tmp.path() / "clang++", version_line);
+
+  ScopedEnvVar path("PATH", tmp.path().string());
+  infrastructure::compiler::ProcessCompilerProber prober;
+  infrastructure::compiler::PathCompilerDetector detector(prober);
+  auto compilers = detector.detect();
+
+  ASSERT_EQ(compilers.size(), 1u);
+  EXPECT_EQ(compilers[0].family, dc::CompilerFamily::kAppleClang);
+  EXPECT_EQ(compilers[0].id, "appleclang-15.0.0");
 }
 #endif
 

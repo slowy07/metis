@@ -141,9 +141,9 @@ void SummaryReporter::print_init_summary(const InitSummary& summary) {
   }
 
   Console::print_next_steps({
-      Console::bold("metis install") + " — set up pre-commit hooks",
-      Console::bold("metis run") + "     — run checks manually",
-      Console::bold("git add . && git commit -m \"init\"") + " — first commit",
+      Console::bold("metis install") + " - set up pre-commit hooks",
+      Console::bold("metis run") + "     - run checks manually",
+      Console::bold("git add . && git commit -m \"init\"") + " - first commit",
   });
 }
 

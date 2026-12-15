@@ -72,7 +72,7 @@ std::string generate_cmake_lists(std::string_view project_name, std::string_view
     } else {
       cmake += "include(FetchContent)\n";
       for (const auto& dep : dependencies) {
-        // dep format: "name:url:tag" — first colon splits name, last splits tag
+        // dep format: "name:url:tag" - first colon splits name, last splits tag
         auto first_colon = dep.find(':');
         if (first_colon == std::string::npos) {
           continue;

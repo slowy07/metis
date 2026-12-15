@@ -111,6 +111,7 @@ domain::compiler::ProbedCompiler ProcessCompilerProber::probe(
     if (pipe.get() != nullptr) {
       auto out = first_line(read_all(pipe.get()));
       if (pipe.close() == 0) {
+        result.version_line = std::string(out);
         result.version.raw = extract_numeric_version(out);
       }
     }

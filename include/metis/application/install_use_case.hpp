@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <string_view>
 
 #include "metis/domain/config.hpp"
 #include "metis/domain/ports/file_system.hpp"
@@ -25,7 +26,8 @@ class InstallUseCase {
                  std::unique_ptr<domain::ports::IGitRepository> git_repo);
 
   [[nodiscard]] InstallResult execute(const std::filesystem::path& repo_root,
-                                      const domain::config::ProjectConfig& cfg);
+                                      const domain::config::ProjectConfig& cfg,
+                                      std::string_view toolchain_pin = {});
 
  private:
   std::unique_ptr<domain::ports::IFileSystem> file_system_;
