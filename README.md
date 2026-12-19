@@ -2,7 +2,7 @@
 [![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/slowy07/metis/linux.yml?branch=main&style=flat-square&label=GoogleTest)
 ](https://github.com/slowy07/metis/actions)
 
-![image](https://github.com/slowy07/metis/blob/main/.github/banner.png?raw=true)
+![image](.github/banner_images.png)
 
 
 
