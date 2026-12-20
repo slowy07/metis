@@ -13,6 +13,7 @@ struct BuildResult {
   std::string output;
   double configure_time_sec = 0.0;
   double build_time_sec = 0.0;
+  std::string compile_commands_path;
 };
 
 class BuildUseCase {

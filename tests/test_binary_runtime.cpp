@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -10,6 +11,7 @@
 #ifdef _WIN32
 #include <process.h>
 #else
+#include <sys/wait.h>
 #include <unistd.h>
 #endif
 
@@ -51,6 +53,84 @@ std::string Capture(const std::filesystem::path& dir, std::string_view args) {
   (void)std::system(cmd.c_str());
   std::ifstream in(out);
   return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+std::string ReadFile(const std::filesystem::path& path) {
+  std::ifstream in(path);
+  return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+void WriteFile(const std::filesystem::path& path, const std::string& content) {
+  std::ofstream out(path);
+  out << content;
+}
+
+std::string RunShell(const std::string& cmd) {
+  FILE* pipe = popen((cmd + " 2>&1").c_str(), "r");
+  if (pipe == nullptr) {
+    return "";
+  }
+  std::string out;
+  char buffer[256];
+  while (fgets(buffer, sizeof(buffer), pipe) != nullptr) {
+    out += buffer;
+  }
+  (void)pclose(pipe);
+  return out;
+}
+
+std::string Trim(std::string value) {
+  const auto begin = value.find_first_not_of(" \t\r\n");
+  if (begin == std::string::npos) {
+    return "";
+  }
+  const auto end = value.find_last_not_of(" \t\r\n");
+  return value.substr(begin, end - begin + 1);
+}
+
+std::string GitInitCommit(const std::filesystem::path& dir) {
+  const std::string q = "'" + dir.string() + "'";
+  (void)RunShell("git init -q " + q);
+  (void)RunShell("git -C " + q + " config user.email test@example.com");
+  (void)RunShell("git -C " + q + " config user.name Test");
+  (void)RunShell("git -C " + q + " config commit.gpgsign false");
+  (void)RunShell("git -C " + q + " add .");
+  (void)RunShell("git -C " + q + " commit -qm init");
+  return Trim(RunShell("git -C " + q + " rev-parse HEAD"));
+}
+
+int ExitCode(int status) {
+#ifdef _WIN32
+  return status;
+#else
+  return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+#endif
+}
+
+std::string SetupLocalGitDependency(const std::filesystem::path& proj,
+                                    const std::filesystem::path& dep) {
+  std::filesystem::create_directories(dep);
+  WriteFile(dep / "a.txt", "hello\n");
+  const auto commit = GitInitCommit(dep);
+  std::filesystem::create_directories(proj);
+  WriteFile(proj / ".metis.toml",
+            "[project]\n"
+            "name = \"p\"\n"
+            "cxx_standard = \"20\"\n\n"
+            "[[checks]]\n"
+            "name = \"fmt\"\n"
+            "command = \"clang-format\"\n"
+            "patterns = [\"*.cpp\"]\n\n"
+            "[[dependencies]]\n"
+            "name = \"dep\"\n"
+            "source = \"git\"\n"
+            "url = \"" +
+                dep.string() +
+                "\"\n"
+                "ref = \"" +
+                commit + "\"\n");
+  (void)GitInitCommit(proj);
+  return commit;
 }
 
 }  // namespace
@@ -123,4 +203,62 @@ TEST(BinaryRuntimeTest, InitCreatesConfigFile) {
 
   EXPECT_EQ(RunIn(scratch.path(), "init --style google"), 0);
   EXPECT_TRUE(std::filesystem::exists(scratch.path() / ".metis.toml"));
+}
+
+TEST(BinaryRuntimeTest, InitWritesLockAndCacheSkeleton) {
+  ScratchDir scratch;
+
+  ASSERT_EQ(RunIn(scratch.path(), "init --style google"), 0);
+  const auto lock = scratch.path() / ".metis.lock";
+  ASSERT_TRUE(std::filesystem::exists(lock));
+  const auto text = ReadFile(lock);
+  EXPECT_NE(text.find("[target]"), std::string::npos);
+  EXPECT_NE(text.find("triplet = \""), std::string::npos);
+  EXPECT_TRUE(std::filesystem::is_directory(scratch.path() / ".metis" / "cache" / "sources"));
+  EXPECT_NE(ReadFile(scratch.path() / ".metis" / "cache" / ".gitignore").find("!.gitignore"),
+            std::string::npos);
+}
+
+TEST(BinaryRuntimeTest, DepsVerifyPassesOnFreshInit) {
+  ScratchDir scratch;
+
+  ASSERT_EQ(RunIn(scratch.path(), "init --style google"), 0);
+  ASSERT_FALSE(GitInitCommit(scratch.path()).empty());
+  EXPECT_EQ(ExitCode(RunIn(scratch.path(), "deps verify")), 0);
+}
+
+TEST(BinaryRuntimeTest, DepsVerifyFailsWithoutLock) {
+  ScratchDir scratch;
+
+  ASSERT_EQ(RunIn(scratch.path(), "init --style google"), 0);
+  ASSERT_FALSE(GitInitCommit(scratch.path()).empty());
+  std::filesystem::remove(scratch.path() / ".metis.lock");
+  EXPECT_EQ(ExitCode(RunIn(scratch.path(), "deps verify")), 6);
+}
+
+TEST(BinaryRuntimeTest, DepsLockResolvesLocalGitDependency) {
+  ScratchDir scratch;
+  const auto proj = scratch.path() / "proj";
+  const auto dep = scratch.path() / "dep";
+  const auto commit = SetupLocalGitDependency(proj, dep);
+
+  ASSERT_EQ(ExitCode(RunIn(proj, "deps lock")), 0);
+  const auto lock_text = ReadFile(proj / ".metis.lock");
+  EXPECT_NE(lock_text.find(commit), std::string::npos);
+  EXPECT_TRUE(std::filesystem::exists(proj / ".metis" / "deps.cmake"));
+  const auto cache_dir = proj / ".metis" / "cache" / "sources" / ("dep-" + commit.substr(0, 12));
+  ASSERT_TRUE(std::filesystem::is_directory(cache_dir));
+  EXPECT_EQ(Trim(RunShell("git -C '" + cache_dir.string() + "' rev-parse HEAD")), commit);
+}
+
+TEST(BinaryRuntimeTest, DepsVerifyDetectsTamperedCache) {
+  ScratchDir scratch;
+  const auto proj = scratch.path() / "proj";
+  const auto dep = scratch.path() / "dep";
+  const auto commit = SetupLocalGitDependency(proj, dep);
+  ASSERT_EQ(ExitCode(RunIn(proj, "deps lock")), 0);
+  const auto cache_dir = proj / ".metis" / "cache" / "sources" / ("dep-" + commit.substr(0, 12));
+  WriteFile(cache_dir / "a.txt", "hello\ntampered\n");
+
+  EXPECT_EQ(ExitCode(RunIn(proj, "deps verify")), 6);
 }

@@ -19,20 +19,27 @@ FetchContent_MakeAvailable(googletest)
 set(TEST_SOURCES
   test_argparse.cpp
   test_binary_runtime.cpp
+  test_build_use_case.cpp
   test_check_cache.cpp
   test_compiler.cpp
   test_config_generators.cpp
   test_config_manager.cpp
   test_dependency_checks.cpp
+  test_deps_cmake_generator.cpp
   test_format_mode.cpp
   test_glob_match.cpp
+  test_lock_dependencies.cpp
+  test_lockfile.cpp
   test_perf_checks.cpp
   test_precommit_domain.cpp
   test_sanitizer_checks.cpp
   test_security_checks.cpp
+  test_source_fetcher.cpp
   test_system_package_install.cpp
   test_test_checks_use_case.cpp
   test_tooling_config.cpp
+  test_triplet.cpp
+  test_verify_dependencies.cpp
   test_workflow_generation.cpp
   test_workspace.cpp
 )

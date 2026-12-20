@@ -255,6 +255,175 @@ TEST(ConfigSectionsTest, DefaultsWhenSectionsMissing) {
   EXPECT_TRUE(cfg.parallel);
 }
 
+namespace {
+
+domain::config::ProjectConfig LoadManifest(const std::string& test_name, const std::string& toml) {
+  auto cfg_dir = std::filesystem::temp_directory_path() / ("metis_manifest_" + test_name);
+  std::filesystem::remove_all(cfg_dir);
+  std::filesystem::create_directories(cfg_dir);
+  auto cfg_path = cfg_dir / ".metis.toml";
+  infrastructure::OsFileSystem fs;
+  EXPECT_TRUE(fs.write_file(cfg_path, toml));
+  infrastructure::TomlConfigRepository repo(
+      std::make_unique<infrastructure::OsFileSystem>(),
+      std::make_unique<infrastructure::ProcessShellExecutor>());
+  return repo.load(cfg_path);
+}
+
+}  // namespace
+
+TEST(ConfigProjectTest, ParsesProjectSection) {
+  auto cfg = LoadManifest("project_section",
+                          "[project]\n"
+                          "name = \"x\"\n"
+                          "cxx_standard = \"23\"\n\n"
+                          "[[checks]]\n"
+                          "name = \"fmt\"\n"
+                          "command = \"clang-format\"\n");
+  EXPECT_EQ(cfg.project_name, "x");
+  EXPECT_EQ(cfg.cxx_standard, "23");
+}
+
+TEST(ConfigProjectTest, DefaultsCxxStandardTo20) {
+  auto cfg = LoadManifest("default_cxx",
+                          "[project]\n"
+                          "name = \"x\"\n\n"
+                          "[[checks]]\n"
+                          "name = \"fmt\"\n"
+                          "command = \"clang-format\"\n");
+  EXPECT_EQ(cfg.cxx_standard, "20");
+}
+
+TEST(ConfigDependenciesTest, ParsesDependencies) {
+  auto cfg = LoadManifest(
+      "deps_parsed",
+      "[project]\n"
+      "name = \"x\"\n\n"
+      "[[checks]]\n"
+      "name = \"fmt\"\n"
+      "command = \"clang-format\"\n\n"
+      "[[dependencies]]\n"
+      "name = \"fmt\"\n"
+      "source = \"git\"\n"
+      "url = \"https://github.com/fmtlib/fmt.git\"\n"
+      "ref = \"11.0.2\"\n\n"
+      "[[dependencies]]\n"
+      "name = \"zlib\"\n"
+      "source = \"url\"\n"
+      "url = \"https://zlib.net/zlib-1.3.1.tar.gz\"\n"
+      "sha256 = \"9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23\"\n");
+  ASSERT_EQ(cfg.dependencies.size(), 2u);
+  EXPECT_EQ(cfg.dependencies.at(0).name, "fmt");
+  EXPECT_EQ(cfg.dependencies.at(0).source, "git");
+  EXPECT_EQ(cfg.dependencies.at(0).url, "https://github.com/fmtlib/fmt.git");
+  EXPECT_EQ(cfg.dependencies.at(0).ref, "11.0.2");
+  EXPECT_EQ(cfg.dependencies.at(1).name, "zlib");
+  EXPECT_EQ(cfg.dependencies.at(1).source, "url");
+  EXPECT_EQ(cfg.dependencies.at(1).sha256,
+            "9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23");
+}
+
+TEST(ConfigDependenciesTest, RejectsGitDependencyWithoutRef) {
+  try {
+    (void)LoadManifest("git_no_ref",
+                       "[project]\n"
+                       "name = \"x\"\n\n"
+                       "[[checks]]\n"
+                       "name = \"fmt\"\n"
+                       "command = \"clang-format\"\n\n"
+                       "[[dependencies]]\n"
+                       "name = \"fmt\"\n"
+                       "source = \"git\"\n"
+                       "url = \"https://github.com/fmtlib/fmt.git\"\n");
+    FAIL() << "expected validation error";
+  } catch (const std::runtime_error& e) {
+    EXPECT_NE(std::string(e.what()).find("fmt"), std::string::npos);
+  }
+}
+
+TEST(ConfigDependenciesTest, RejectsUrlDependencyWithoutSha256) {
+  try {
+    (void)LoadManifest("url_no_sha",
+                       "[project]\n"
+                       "name = \"x\"\n\n"
+                       "[[checks]]\n"
+                       "name = \"fmt\"\n"
+                       "command = \"clang-format\"\n\n"
+                       "[[dependencies]]\n"
+                       "name = \"zlib\"\n"
+                       "source = \"url\"\n"
+                       "url = \"https://zlib.net/zlib-1.3.1.tar.gz\"\n");
+    FAIL() << "expected validation error";
+  } catch (const std::runtime_error& e) {
+    EXPECT_NE(std::string(e.what()).find("zlib"), std::string::npos);
+  }
+}
+
+TEST(ConfigDependenciesTest, RejectsUnsafeDependencyName) {
+  try {
+    (void)LoadManifest("unsafe_name",
+                       "[project]\n"
+                       "name = \"x\"\n\n"
+                       "[[checks]]\n"
+                       "name = \"fmt\"\n"
+                       "command = \"clang-format\"\n\n"
+                       "[[dependencies]]\n"
+                       "name = \"bad name\"\n"
+                       "source = \"git\"\n"
+                       "url = \"https://github.com/fmtlib/fmt.git\"\n"
+                       "ref = \"11.0.2\"\n");
+    FAIL() << "expected validation error";
+  } catch (const std::runtime_error& e) {
+    EXPECT_NE(std::string(e.what()).find("bad name"), std::string::npos);
+  }
+}
+
+TEST(ConfigDependenciesTest, RejectsDuplicateDependencyNames) {
+  try {
+    (void)LoadManifest("dup_deps",
+                       "[project]\n"
+                       "name = \"x\"\n\n"
+                       "[[checks]]\n"
+                       "name = \"fmt\"\n"
+                       "command = \"clang-format\"\n\n"
+                       "[[dependencies]]\n"
+                       "name = \"fmt\"\n"
+                       "source = \"git\"\n"
+                       "url = \"https://github.com/fmtlib/fmt.git\"\n"
+                       "ref = \"11.0.2\"\n\n"
+                       "[[dependencies]]\n"
+                       "name = \"fmt\"\n"
+                       "source = \"git\"\n"
+                       "url = \"https://github.com/fmtlib/fmt.git\"\n"
+                       "ref = \"11.0.1\"\n");
+    FAIL() << "expected validation error";
+  } catch (const std::runtime_error& e) {
+    EXPECT_NE(std::string(e.what()).find("fmt"), std::string::npos);
+  }
+}
+
+TEST(ConfigDependenciesTest, RejectsInvalidCxxStandard) {
+  EXPECT_THROW((void)LoadManifest("bad_cxx",
+                                  "[project]\n"
+                                  "name = \"x\"\n"
+                                  "cxx_standard = \"25\"\n\n"
+                                  "[[checks]]\n"
+                                  "name = \"fmt\"\n"
+                                  "command = \"clang-format\"\n"),
+               std::runtime_error);
+}
+
+TEST(ConfigDependenciesTest, NormalizesCxxStandardPrefix) {
+  auto cfg = LoadManifest("cxx_prefix",
+                          "[project]\n"
+                          "name = \"x\"\n"
+                          "cxx_standard = \"c++20\"\n\n"
+                          "[[checks]]\n"
+                          "name = \"fmt\"\n"
+                          "command = \"clang-format\"\n");
+  EXPECT_EQ(cfg.cxx_standard, "20");
+}
+
 // CompilerCheck injects -fsyntax-only so a misconfigured check cannot emit
 // object files; the compiled command must contain the flag.
 TEST(ConfigCheckTest, CompilerCheckForcesSyntaxOnly) {

@@ -23,6 +23,7 @@
 #include "metis/application/init_use_case.hpp"
 #include "metis/application/install_use_case.hpp"
 #include "metis/application/list_compilers_use_case.hpp"
+#include "metis/application/lock_dependencies_use_case.hpp"
 #include "metis/application/perf_checks_use_case.hpp"
 #include "metis/application/resolve_toolchain_use_case.hpp"
 #include "metis/application/run_checks_use_case.hpp"
@@ -30,6 +31,7 @@
 #include "metis/application/switch_toolchain_use_case.hpp"
 #include "metis/application/system_package_install_use_case.hpp"
 #include "metis/application/test_checks_use_case.hpp"
+#include "metis/application/verify_dependencies_use_case.hpp"
 #include "metis/argparse.hpp"
 #include "metis/domain/compiler/compiler.hpp"
 #include "metis/domain/config.hpp"
@@ -45,7 +47,9 @@
 #include "metis/infrastructure/compiler/toml_compiler_registry.hpp"
 #include "metis/infrastructure/compiler/toml_toolchain_config_repository.hpp"
 #include "metis/infrastructure/conan_dependency_provider.hpp"
+#include "metis/infrastructure/git_source_fetcher.hpp"
 #include "metis/infrastructure/os_file_system.hpp"
+#include "metis/infrastructure/posix_triplet_detector.hpp"
 #include "metis/infrastructure/process_shell_executor.hpp"
 #include "metis/infrastructure/toml_config_repository.hpp"
 #include "metis/infrastructure/toolchain_factory.hpp"
@@ -494,7 +498,10 @@ int run_init(std::span<char*> args) {
   }
 
   auto cwd = fs->current_path();
-  application::InitUseCase init_use_case(std::move(config_repo), std::move(fs));
+  infrastructure::ProcessShellExecutor init_shell;
+  application::InitUseCase init_use_case(
+      std::move(config_repo), std::move(fs),
+      std::make_unique<infrastructure::PosixTripletDetector>(init_shell));
   auto result = init_use_case.execute(cwd, opts);
 
   if (!result.success) {
@@ -882,10 +889,54 @@ int run_config_command(std::span<char*> args, std::string_view subcmd,
       return static_cast<int>(domain::ExitCode::BUILD_FAILURE);
     }
 
+    if (!result.compile_commands_path.empty()) {
+      Console::print_bullet("compile_commands.json: " + result.compile_commands_path);
+    }
+
     return static_cast<int>(domain::ExitCode::SUCCESS);
   }
 
   if (subcmd == "deps") {
+    if (args.size() > 2 &&
+        (std::string_view(args[2]) == "lock" || std::string_view(args[2]) == "verify")) {
+      const std::string_view action = args[2];
+      auto action_shell = std::make_unique<infrastructure::ProcessShellExecutor>();
+      auto action_fs = std::make_unique<infrastructure::OsFileSystem>();
+      const auto parent = std::filesystem::path(config_path).parent_path();
+      const auto project_root = parent.empty() ? std::filesystem::path(".") : parent;
+
+      if (action == "lock") {
+        application::LockDependenciesUseCase lock_uc(
+            std::make_unique<infrastructure::GitSourceFetcher>(*action_shell),
+            std::make_unique<infrastructure::PosixTripletDetector>(*action_shell),
+            std::move(action_fs));
+        auto result = lock_uc.execute(cfg, project_root);
+        if (!result.success) {
+          std::cerr << "Error: " << result.error_message << "\n";
+          return static_cast<int>(domain::ExitCode::GENERAL_ERROR);
+        }
+        for (const auto& message : result.messages) {
+          std::cout << message << "\n";
+        }
+        std::cout << result.lock_path << "\n";
+        return static_cast<int>(domain::ExitCode::SUCCESS);
+      }
+
+      application::VerifyDependenciesUseCase verify_uc(
+          std::make_unique<infrastructure::GitSourceFetcher>(*action_shell),
+          std::make_unique<infrastructure::PosixTripletDetector>(*action_shell),
+          std::move(action_fs));
+      auto result = verify_uc.execute(cfg, project_root);
+      if (!result.success) {
+        for (const auto& issue : result.issues) {
+          std::cerr << "Error: " << issue << "\n";
+        }
+        return static_cast<int>(domain::ExitCode::MISSING_DEPENDENCY);
+      }
+      std::cout << "Dependencies verified\n";
+      return static_cast<int>(domain::ExitCode::SUCCESS);
+    }
+
     application::DependencyCheckOptions dep_opts;
     application::DependencyManageOptions manage_opts;
     bool do_manage = false;
@@ -1200,7 +1251,10 @@ int main(int argc, char** argv) {
 
   app.set_subcommand_help("deps",
                           "Usage:\n"
-                          "  metis deps [OPTIONS]\n\n"
+                          "  metis deps [lock|verify] [OPTIONS]\n\n"
+                          "Lock & verify:\n"
+                          "  lock                     Resolve, fetch, and write .metis.lock\n"
+                          "  verify                   Check lock, triplet, and cache offline\n\n"
                           "Inspect:\n"
                           "  --verbose, -V            Show detailed output\n"
                           "  --graph, -g              Generate dependency graph\n"

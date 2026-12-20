@@ -84,6 +84,15 @@ BuildResult BuildUseCase::execute(const std::filesystem::path& repo_root,
   }
 
   result.success = true;
+
+  const auto generated = full_build_dir / "compile_commands.json";
+  if (file_system_->exists(generated)) {
+    const auto root_path = repo_root / "compile_commands.json";
+    if (file_system_->write_file(root_path, file_system_->read_file(generated))) {
+      result.compile_commands_path = root_path.string();
+    }
+  }
+
   return result;
 }
 

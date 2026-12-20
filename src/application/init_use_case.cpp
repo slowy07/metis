@@ -8,10 +8,12 @@
 #include <string>
 
 #include "metis/domain/config.hpp"
+#include "metis/domain/lockfile.hpp"
 #include "metis/generators/clang_format_generator.hpp"
 #include "metis/generators/clang_tidy_generator.hpp"
 #include "metis/generators/cmake_generator.hpp"
 #include "metis/generators/conan_generator.hpp"
+#include "metis/infrastructure/toml_lockfile_repository.hpp"
 
 namespace metis::application {
 
@@ -19,8 +21,11 @@ namespace metis::application {
 // config_repo is used for find_git_root() to resolve relative paths.
 // file_system is used for all file writes (config, .clang-format, etc.)
 InitUseCase::InitUseCase(std::unique_ptr<infrastructure::TomlConfigRepository> config_repo,
-                         std::unique_ptr<domain::ports::IFileSystem> file_system)
-    : config_repo_(std::move(config_repo)), file_system_(std::move(file_system)) {}
+                         std::unique_ptr<domain::ports::IFileSystem> file_system,
+                         std::unique_ptr<domain::ports::ITripletDetector> detector)
+    : config_repo_(std::move(config_repo)),
+      file_system_(std::move(file_system)),
+      detector_(std::move(detector)) {}
 
 // Main entry point for project initialization.
 //
@@ -101,6 +106,34 @@ InitResult InitUseCase::execute(const std::filesystem::path& cwd, const InitOpti
     return result;
   }
   result.project_config_path = config_path.string();
+
+  // Write .metis.lock and the source cache skeleton.
+  try {
+    const auto normalized = domain::config::normalize_cxx_standard(opts.cmake_cpp_standard);
+    domain::Lockfile lock;
+    lock.version = 1;
+    lock.target = detector_->detect(normalized.empty() ? "20" : normalized);
+    const auto lock_path = cwd / ".metis.lock";
+    infrastructure::TomlLockfileRepository lock_repo(*file_system_);
+    if (!lock_repo.save(lock_path, lock)) {
+      result.error_message = "Failed to create " + lock_path.string();
+      return result;
+    }
+    result.lockfile_path = lock_path.string();
+
+    const auto cache_dir = cwd / ".metis" / "cache";
+    const auto sources_dir = cache_dir / "sources";
+    if (!file_system_->create_directories(sources_dir)) {
+      result.error_message = "Failed to create " + sources_dir.string();
+      return result;
+    }
+    if (!write_or_fail(*file_system_, result, cache_dir / ".gitignore", "*\n!.gitignore\n")) {
+      return result;
+    }
+  } catch (const std::exception& e) {
+    result.error_message = std::string("Failed to scaffold dependency lock: ") + e.what();
+    return result;
+  }
 
   // Write .clang-format
   auto clang_path = cwd / ".clang-format";

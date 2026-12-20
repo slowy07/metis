@@ -116,6 +116,24 @@ domain::config::Check parse_check(const toml::table& check_tbl) {
   return check;
 }
 
+void parse_dependencies(toml::table& tbl, domain::config::ProjectConfig& cfg) {
+  auto* deps_arr = as_array_safe(safe_get(tbl, "dependencies"));
+  if (deps_arr == nullptr) {
+    return;
+  }
+  for (auto& item : *deps_arr) {
+    if (auto* dep_tbl = item.as_table()) {
+      domain::config::DependencySpec dep;
+      dep.name = get_string_safe(*dep_tbl, "name", "");
+      dep.source = get_string_safe(*dep_tbl, "source", "");
+      dep.url = get_string_safe(*dep_tbl, "url", "");
+      dep.ref = get_string_safe(*dep_tbl, "ref", "");
+      dep.sha256 = get_string_safe(*dep_tbl, "sha256", "");
+      cfg.dependencies.push_back(std::move(dep));
+    }
+  }
+}
+
 void parse_checks(toml::table& tbl, domain::config::ProjectConfig& cfg) {
   auto* checks_arr = as_array_safe(safe_get(tbl, "checks"));
   if (checks_arr == nullptr) {
@@ -241,7 +259,13 @@ domain::config::ProjectConfig TomlConfigRepository::load(const std::filesystem::
   domain::config::ProjectConfig cfg;
 
   cfg.project_name = tbl["project"]["name"].value_or("unnamed");
+  if (const auto* project = tbl["project"].as_table()) {
+    const std::string raw_standard = get_string_safe(*project, "cxx_standard", "20");
+    const auto normalized = domain::config::normalize_cxx_standard(raw_standard);
+    cfg.cxx_standard = normalized.empty() ? raw_standard : normalized;
+  }
 
+  parse_dependencies(tbl, cfg);
   parse_checks(tbl, cfg);
   parse_exclude(tbl, cfg);
   parse_output(tbl, cfg);

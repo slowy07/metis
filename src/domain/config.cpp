@@ -27,12 +27,63 @@ std::string Check::validate() const noexcept {
   return "";
 }
 
+std::string normalize_cxx_standard(std::string_view value) {
+  if (value.starts_with("c++")) {
+    value.remove_prefix(3);
+  }
+  if (value == "17" || value == "20" || value == "23") {
+    return std::string(value);
+  }
+  return "";
+}
+
+std::string DependencySpec::validate() const noexcept {
+  if (name.empty()) {
+    return "Dependency name cannot be empty";
+  }
+  const auto is_name_start = [](char c) {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_';
+  };
+  const auto is_name_char = [&](char c) {
+    return is_name_start(c) || (c >= '0' && c <= '9') || c == '.' || c == '+' || c == '-';
+  };
+  if (!is_name_start(name.front()) || !std::all_of(name.begin() + 1, name.end(), is_name_char)) {
+    return fmt::format(
+        "Dependency name `{}`: must start with a letter or underscore and contain only letters, "
+        "digits, `_`, `.`, `+`, `-`",
+        name);
+  }
+  if (source != "git" && source != "url") {
+    return fmt::format("Dependency `{}`: source must be `git` or `url`", name);
+  }
+  if (url.empty()) {
+    return fmt::format("Dependency `{}`: url cannot be empty", name);
+  }
+  if (source == "git" && ref.empty()) {
+    return fmt::format("Dependency `{}`: git dependency requires ref", name);
+  }
+  if (source == "url") {
+    const bool valid_sha =
+        sha256.size() == 64 && std::all_of(sha256.begin(), sha256.end(), [](char c) {
+          return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+        });
+    if (!valid_sha) {
+      return fmt::format(
+          "Dependency `{}`: url dependency requires a 64-character lowercase hex sha256", name);
+    }
+  }
+  return "";
+}
+
 // Validates the entire project config.
-// Checks: non-empty project name, at least one check, valid checks,
-// and no duplicate check names.
+// Checks: non-empty project name, supported cxx_standard, at least one check,
+// valid checks, no duplicate check names, and valid unique dependencies.
 std::string ProjectConfig::validate() const noexcept {
   if (project_name.empty()) {
     return "Project name cannot be empty";
+  }
+  if (normalize_cxx_standard(cxx_standard).empty()) {
+    return fmt::format("Invalid cxx_standard: `{}` (expected 17, 20, or 23)", cxx_standard);
   }
   if (checks.empty()) {
     return "Config must contain at least one [[checks]] entry";
@@ -46,6 +97,18 @@ std::string ProjectConfig::validate() const noexcept {
     for (size_t j = i + 1; j < checks.size(); ++j) {
       if (checks.at(i).name == checks.at(j).name) {
         return fmt::format("Duplicate check name: `{}`", checks.at(i).name);
+      }
+    }
+  }
+  for (const auto& dependency : dependencies) {
+    if (auto err = dependency.validate(); !err.empty()) {
+      return err;
+    }
+  }
+  for (size_t i = 0; i < dependencies.size(); ++i) {
+    for (size_t j = i + 1; j < dependencies.size(); ++j) {
+      if (dependencies.at(i).name == dependencies.at(j).name) {
+        return fmt::format("Duplicate dependency name: `{}`", dependencies.at(i).name);
       }
     }
   }
@@ -124,11 +187,23 @@ severity = "error"
 // This is the default config when no special options are enabled.
 std::string generate_default_config(const std::string& project_name,
                                     const std::string& fallback_style,
-                                    const std::filesystem::path& repo_root) {
+                                    const std::filesystem::path& repo_root,
+                                    std::string_view cxx_standard) {
   (void)repo_root;
+  const std::string standard = normalize_cxx_standard(cxx_standard).empty()
+                                   ? std::string(cxx_standard)
+                                   : normalize_cxx_standard(cxx_standard);
   return fmt::format(
       R"([project]
 name = "{}"
+cxx_standard = "{}"
+
+# Deterministic dependencies (see `metis deps lock`):
+# [[dependencies]]
+# name = "fmt"
+# source = "git"
+# url = "https://github.com/fmtlib/fmt.git"
+# ref = "11.0.2"
 
 [[checks]]
 name = "clang-format"
@@ -156,7 +231,7 @@ github_actions = false
 [execution]
 parallel = true
 )",
-      project_name, fallback_style);
+      project_name, standard, fallback_style);
 }
 
 // Like generate_default_config(), but adds a clang-tidy check.
@@ -164,12 +239,24 @@ parallel = true
 std::string generate_default_config_with_tidy(const std::string& project_name,
                                               const std::string& fallback_style,
                                               const std::string& tidy_preset,
-                                              const std::filesystem::path& repo_root) {
+                                              const std::filesystem::path& repo_root,
+                                              std::string_view cxx_standard) {
   (void)tidy_preset;
   std::string tidy_config_arg = make_config_file_arg(repo_root, ".clang-tidy");
+  const std::string standard = normalize_cxx_standard(cxx_standard).empty()
+                                   ? std::string(cxx_standard)
+                                   : normalize_cxx_standard(cxx_standard);
   return fmt::format(
       R"([project]
 name = "{}"
+cxx_standard = "{}"
+
+# Deterministic dependencies (see `metis deps lock`):
+# [[dependencies]]
+# name = "fmt"
+# source = "git"
+# url = "https://github.com/fmtlib/fmt.git"
+# ref = "11.0.2"
 
 [[checks]]
 name = "clang-format"
@@ -203,7 +290,7 @@ github_actions = false
 [execution]
 parallel = true
 )",
-      project_name, fallback_style, tidy_config_arg);
+      project_name, standard, fallback_style, tidy_config_arg);
 }
 
 // Generates config with clang-format + cmake-format checks.

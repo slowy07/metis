@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "metis/domain/ports/file_system.hpp"
+#include "metis/domain/ports/triplet_detector.hpp"
 #include "metis/infrastructure/toml_config_repository.hpp"
 
 namespace metis::application {
@@ -55,6 +56,7 @@ struct InitResult {
   std::string tooling_config_path;
   std::string cmake_config_path;
   std::string conan_config_path;
+  std::string lockfile_path;
   std::string src_path;
   std::string error_message;
 };
@@ -71,7 +73,8 @@ class InitUseCase {
    * @param file_system Filesystem abstraction used to create files and directories
    */
   InitUseCase(std::unique_ptr<infrastructure::TomlConfigRepository> config_repo,
-              std::unique_ptr<domain::ports::IFileSystem> file_system);
+              std::unique_ptr<domain::ports::IFileSystem> file_system,
+              std::unique_ptr<domain::ports::ITripletDetector> detector);
 
   /**
    * @brief intialized project in the specified directory
@@ -92,6 +95,9 @@ class InitUseCase {
 
   /// Filesystem abstraction used for all file operations
   std::unique_ptr<domain::ports::IFileSystem> file_system_;
+
+  /// Detects the target triplet written into the initial lockfile
+  std::unique_ptr<domain::ports::ITripletDetector> detector_;
 };
 
 }  // namespace metis::application

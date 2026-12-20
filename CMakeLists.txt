@@ -126,11 +126,15 @@ endif()
 
 # Library target (core logic)
 set(METIS_SOURCES
+  src/generators/deps_cmake_generator.cpp
   src/argparse.cpp
   src/domain/config.cpp
+  src/domain/lockfile.cpp
   src/domain/check.cpp
   src/domain/workflow.cpp
   $<$<NOT:$<PLATFORM_ID:Windows>>:src/domain/workspace.cpp>
+  src/application/lock_dependencies_use_case.cpp
+  src/application/verify_dependencies_use_case.cpp
   src/application/init_use_case.cpp
   src/application/install_use_case.cpp
   src/application/system_package_install_use_case.cpp
@@ -158,6 +162,9 @@ set(METIS_SOURCES
   src/application/checks/gcc_analyzer_check.cpp
   src/application/checks/security_check.cpp
   src/application/checks/dependency_security_check.cpp
+  src/infrastructure/git_source_fetcher.cpp
+  src/infrastructure/posix_triplet_detector.cpp
+  src/infrastructure/toml_lockfile_repository.cpp
   src/infrastructure/toml_config_repository.cpp
   src/infrastructure/process_shell_executor.cpp
   src/infrastructure/os_file_system.cpp

@@ -28,6 +28,21 @@ TEST(ConfigGeneratorTest, DefaultConfigWithTidyAddsTidyCheck) {
   EXPECT_NE(result.find("--config-file="), std::string::npos);
 }
 
+TEST(ConfigGeneratorTest, DefaultConfigContainsCxxStandard) {
+  EXPECT_NE(generate_default_config("p", "Google", ".", "17").find("cxx_standard = \"17\""),
+            std::string::npos);
+}
+
+TEST(ConfigGeneratorTest, DefaultConfigDocumentsDependencies) {
+  EXPECT_NE(generate_default_config("p").find("# [[dependencies]]"), std::string::npos);
+}
+
+TEST(ConfigGeneratorTest, TidyConfigContainsCxxStandard) {
+  EXPECT_NE(generate_default_config_with_tidy("p", "Google", "standard", ".", "23")
+                .find("cxx_standard = \"23\""),
+            std::string::npos);
+}
+
 TEST(ConfigGeneratorTest, CompilerChecksDefaultSingleCheck) {
   auto result = generate_compiler_checks("g++", "20", {"Wall", "Wextra"}, true, false);
   EXPECT_NE(result.find("compiler-g++-20"), std::string::npos);

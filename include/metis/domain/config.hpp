@@ -31,10 +31,27 @@ struct WorkspaceConfig {
   bool enabled = false;
 };
 
+// One entry of the deterministic dependency manifest ([[dependencies]]).
+struct DependencySpec {
+  std::string name;
+  std::string source;
+  std::string url;
+  std::string ref;
+  std::string sha256;
+
+  [[nodiscard]] std::string validate() const noexcept;
+};
+
+// Normalizes "17"/"20"/"23" (optionally prefixed with "c++") to the bare
+// digits; returns an empty string when the value is not supported.
+[[nodiscard]] std::string normalize_cxx_standard(std::string_view value);
+
 // Top-level project configuration loaded from .metis.toml.
 // Contains project metadata, check definitions, and output preferences.
 struct ProjectConfig {
   std::string project_name = "unnamed";
+  std::string cxx_standard = "20";
+  std::vector<DependencySpec> dependencies;
   std::vector<Check> checks;
   std::vector<std::string> exclude_paths;
   bool generate_local_hook = true;
@@ -80,10 +97,12 @@ struct ProjectConfig {
 // These produce TOML content for .metis.toml with different check sets.
 [[nodiscard]] std::string generate_default_config(const std::string& project_name,
                                                   const std::string& fallback_style = "Google",
-                                                  const std::filesystem::path& repo_root = ".");
+                                                  const std::filesystem::path& repo_root = ".",
+                                                  std::string_view cxx_standard = "20");
 [[nodiscard]] std::string generate_default_config_with_tidy(
     const std::string& project_name, const std::string& fallback_style = "Google",
-    const std::string& tidy_preset = "standard", const std::filesystem::path& repo_root = ".");
+    const std::string& tidy_preset = "standard", const std::filesystem::path& repo_root = ".",
+    std::string_view cxx_standard = "20");
 [[nodiscard]] std::string generate_default_config_with_cmake(
     const std::string& project_name, const std::string& fallback_style = "Google");
 [[nodiscard]] std::string generate_compiler_checks(
