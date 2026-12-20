@@ -46,11 +46,21 @@ struct DependencySpec {
 // digits; returns an empty string when the value is not supported.
 [[nodiscard]] std::string normalize_cxx_standard(std::string_view value);
 
+// Normalizes "cpp"/"c++"/"cxx" to "cpp" and "c" to "c" (case-insensitive);
+// returns an empty string when the value is not supported.
+[[nodiscard]] std::string normalize_language(std::string_view value);
+
+// Normalizes "99"/"11"/"17"/"23" (optionally prefixed with "c") to the bare
+// digits; returns an empty string when the value is not supported.
+[[nodiscard]] std::string normalize_c_standard(std::string_view value);
+
 // Top-level project configuration loaded from .metis.toml.
 // Contains project metadata, check definitions, and output preferences.
 struct ProjectConfig {
   std::string project_name = "unnamed";
+  std::string language = "cpp";
   std::string cxx_standard = "20";
+  std::string c_standard = "17";
   std::vector<DependencySpec> dependencies;
   std::vector<Check> checks;
   std::vector<std::string> exclude_paths;
@@ -98,17 +108,21 @@ struct ProjectConfig {
 [[nodiscard]] std::string generate_default_config(const std::string& project_name,
                                                   const std::string& fallback_style = "Google",
                                                   const std::filesystem::path& repo_root = ".",
-                                                  std::string_view cxx_standard = "20");
+                                                  std::string_view cxx_standard = "20",
+                                                  std::string_view language = "cpp",
+                                                  std::string_view c_standard = "17");
 [[nodiscard]] std::string generate_default_config_with_tidy(
     const std::string& project_name, const std::string& fallback_style = "Google",
     const std::string& tidy_preset = "standard", const std::filesystem::path& repo_root = ".",
-    std::string_view cxx_standard = "20");
+    std::string_view cxx_standard = "20", std::string_view language = "cpp",
+    std::string_view c_standard = "17");
 [[nodiscard]] std::string generate_default_config_with_cmake(
     const std::string& project_name, const std::string& fallback_style = "Google");
 [[nodiscard]] std::string generate_compiler_checks(
     const std::string& compiler = "g++", const std::string& cpp_standard = "20",
     const std::vector<std::string>& warnings = {"Wall", "Wextra", "Wpedantic"}, bool werror = true,
-    bool debug_and_release = false);
+    bool debug_and_release = false, std::string_view language = "cpp",
+    std::string_view c_standard = "17");
 [[nodiscard]] std::string generate_perf_config(const std::string& build_dir = "build",
                                                std::size_t max_binary_size_mb = 0,
                                                std::size_t max_build_time_sec = 0,

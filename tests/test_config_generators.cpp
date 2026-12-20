@@ -103,6 +103,48 @@ TEST(ConfigValidationTest, ValidConfigPasses) {
   EXPECT_TRUE(cfg.validate().empty());
 }
 
+TEST(ConfigGeneratorTest, CConfigContainsLanguageAndCStandard) {
+  auto result = generate_default_config("p", "Google", ".", "20", "c", "17");
+  EXPECT_NE(result.find("language = \"c\""), std::string::npos);
+  EXPECT_NE(result.find("c_standard = \"17\""), std::string::npos);
+  EXPECT_EQ(result.find("cxx_standard"), std::string::npos);
+  EXPECT_NE(result.find("*.c"), std::string::npos);
+}
+
+TEST(ConfigGeneratorTest, CCompilerChecksUseCStandard) {
+  auto result = generate_compiler_checks("gcc", "20", {"Wall"}, true, false, "c", "17");
+  EXPECT_NE(result.find("compiler-gcc-17"), std::string::npos);
+  EXPECT_NE(result.find("-std=c17"), std::string::npos);
+  EXPECT_NE(result.find("C17"), std::string::npos);
+}
+
+TEST(ConfigValidationTest, RejectsInvalidLanguage) {
+  ProjectConfig cfg;
+  cfg.project_name = "test";
+  cfg.language = "rust";
+  cfg.checks.push_back(Check{.name = "ok", .command = "echo"});
+  EXPECT_NE(cfg.validate().find("Invalid language"), std::string::npos);
+}
+
+TEST(ConfigValidationTest, RejectsInvalidCStandardForCProject) {
+  ProjectConfig cfg;
+  cfg.project_name = "test";
+  cfg.language = "c";
+  cfg.c_standard = "25";
+  cfg.checks.push_back(Check{.name = "ok", .command = "echo"});
+  EXPECT_NE(cfg.validate().find("Invalid c_standard"), std::string::npos);
+}
+
+TEST(ConfigValidationTest, AcceptsCProjectWithoutValidCxxStandard) {
+  ProjectConfig cfg;
+  cfg.project_name = "test";
+  cfg.language = "c";
+  cfg.c_standard = "17";
+  cfg.cxx_standard = "bogus";
+  cfg.checks.push_back(Check{.name = "ok", .command = "echo"});
+  EXPECT_TRUE(cfg.validate().empty());
+}
+
 TEST(ConfigValidationTest, HasCommandFindsMatch) {
   ProjectConfig cfg;
   cfg.project_name = "test";

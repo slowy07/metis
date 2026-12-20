@@ -17,7 +17,7 @@ constexpr const char* kShaFmt = "11111111111111111111111111111111111111111111111
 metis::domain::Lockfile SampleLock() {
   metis::domain::Lockfile lock;
   lock.target = {
-      .os = "linux", .arch = "x86_64", .libc = "glibc", .crt = "dynamic", .cxx_standard = "20"};
+      .os = "linux", .arch = "x86_64", .libc = "glibc", .crt = "dynamic", .standard = "20"};
   lock.packages = {{.name = "zlib",
                     .source = "url",
                     .url = "https://zlib.net/zlib-1.3.1.tar.gz",
@@ -95,7 +95,7 @@ TEST(LockfileRepositoryTest, EscapesSpecialCharactersAndRoundTrips) {
   std::filesystem::remove_all(path);
   metis::domain::Lockfile lock;
   lock.target = {
-      .os = "linux", .arch = "x86_64", .libc = "glibc", .crt = "dynamic", .cxx_standard = "20"};
+      .os = "linux", .arch = "x86_64", .libc = "glibc", .crt = "dynamic", .standard = "20"};
   lock.packages = {{.name = "fmt",
                     .source = "git",
                     .url = "C:\\deps\\\"quoted\"\\fmt.git",
@@ -144,4 +144,52 @@ TEST(LockfileRepositoryTest, RejectsMissingFile) {
   } catch (const std::runtime_error& e) {
     EXPECT_NE(std::string(e.what()).find("lock file not found"), std::string::npos);
   }
+}
+
+TEST(LockfileTest, CProjectLockEmitsLanguageAndCStandard) {
+  metis::domain::Lockfile lock;
+  lock.target = {.os = "linux",
+                 .arch = "x86_64",
+                 .libc = "glibc",
+                 .crt = "dynamic",
+                 .language = "c",
+                 .standard = "17"};
+  const auto text = lock.to_toml();
+  EXPECT_NE(text.find("triplet = \"linux-x86_64-glibc-dynamic-c17\""), std::string::npos);
+  EXPECT_NE(text.find("language = \"c\""), std::string::npos);
+  EXPECT_NE(text.find("c_standard = \"17\""), std::string::npos);
+  EXPECT_EQ(text.find("cxx_standard"), std::string::npos);
+}
+
+TEST(LockfileRepositoryTest, RoundTripsCProjectTarget) {
+  auto path = std::filesystem::temp_directory_path() / "metis_lock_c_roundtrip.lock";
+  std::filesystem::remove_all(path);
+  metis::domain::Lockfile lock;
+  lock.target = {.os = "linux",
+                 .arch = "x86_64",
+                 .libc = "glibc",
+                 .crt = "dynamic",
+                 .language = "c",
+                 .standard = "17"};
+  metis::infrastructure::OsFileSystem fs;
+  metis::infrastructure::TomlLockfileRepository repo(fs);
+  ASSERT_TRUE(repo.save(path, lock));
+  const auto loaded = repo.load(path);
+  EXPECT_EQ(loaded.target.language, "c");
+  EXPECT_EQ(loaded.target.standard, "17");
+  EXPECT_EQ(loaded.target.render(), "linux-x86_64-glibc-dynamic-c17");
+}
+
+TEST(LockfileRepositoryTest, LoadsLegacyCxxTargetWithoutLanguage) {
+  auto path = WriteTempFile("metis_lock_legacy_target.lock",
+                            "version = 1\n\n[target]\n"
+                            "triplet = \"linux-x86_64-glibc-dynamic-cxx20\"\n"
+                            "os = \"linux\"\narch = \"x86_64\"\nlibc = \"glibc\"\n"
+                            "crt = \"dynamic\"\ncxx_standard = \"20\"\n");
+  metis::infrastructure::OsFileSystem fs;
+  metis::infrastructure::TomlLockfileRepository repo(fs);
+  const auto loaded = repo.load(path);
+  EXPECT_EQ(loaded.target.language, "cpp");
+  EXPECT_EQ(loaded.target.standard, "20");
+  EXPECT_EQ(loaded.target.render(), "linux-x86_64-glibc-dynamic-cxx20");
 }

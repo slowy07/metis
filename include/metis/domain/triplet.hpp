@@ -5,16 +5,18 @@
 
 namespace metis::domain {
 
-// Target description of a build: OS, architecture, libc, C runtime, C++ standard.
+// Target description of a build: OS, architecture, libc, C runtime, language, standard.
 struct Triplet {
   std::string os;
   std::string arch;
   std::string libc;
   std::string crt;
-  std::string cxx_standard;
+  std::string language = "cpp";
+  std::string standard;
 
   [[nodiscard]] std::string render() const {
-    return os + "-" + arch + "-" + libc + "-" + crt + "-cxx" + cxx_standard;
+    return os + "-" + arch + "-" + libc + "-" + crt + "-" + (language == "c" ? "c" : "cxx") +
+           standard;
   }
 };
 

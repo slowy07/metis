@@ -85,17 +85,29 @@ InitResult InitUseCase::execute(const std::filesystem::path& cwd, const InitOpti
   } catch (const std::exception&) {  // NOLINT: fallback to cwd if not in a git repo
   }
 
+  const std::string normalized_language = domain::config::normalize_language(opts.language);
+  const std::string language = normalized_language.empty() ? "cpp" : normalized_language;
+  const bool is_c = language == "c";
+  const std::string normalized_c_standard =
+      domain::config::normalize_c_standard(opts.cmake_c_standard);
+  const std::string c_standard = normalized_c_standard.empty() ? "17" : normalized_c_standard;
+  const std::string normalized_compiler_c_standard =
+      domain::config::normalize_c_standard(opts.compiler_c_standard);
+  const std::string compiler_c_standard =
+      normalized_compiler_c_standard.empty() ? "17" : normalized_compiler_c_standard;
+
   if (opts.enable_clang_tidy) {
-    config_content = domain::config::generate_default_config_with_tidy(project_name, opts.style,
-                                                                       opts.tidy_preset, repo_root);
+    config_content = domain::config::generate_default_config_with_tidy(
+        project_name, opts.style, opts.tidy_preset, repo_root, "20", language, c_standard);
   } else {
-    config_content = domain::config::generate_default_config(project_name, opts.style, repo_root);
+    config_content = domain::config::generate_default_config(project_name, opts.style, repo_root,
+                                                             "20", language, c_standard);
   }
 
   if (opts.enable_compiler_checks) {
     config_content += domain::config::generate_compiler_checks(
         opts.compiler, opts.compiler_cpp_standard, opts.compiler_warnings, opts.compiler_werror,
-        opts.compiler_debug_and_release);
+        opts.compiler_debug_and_release, language, compiler_c_standard);
   }
 
   if (opts.enable_security_checks) {
@@ -112,7 +124,8 @@ InitResult InitUseCase::execute(const std::filesystem::path& cwd, const InitOpti
     const auto normalized = domain::config::normalize_cxx_standard(opts.cmake_cpp_standard);
     domain::Lockfile lock;
     lock.version = 1;
-    lock.target = detector_->detect(normalized.empty() ? "20" : normalized);
+    lock.target =
+        detector_->detect(language, is_c ? c_standard : (normalized.empty() ? "20" : normalized));
     const auto lock_path = cwd / ".metis.lock";
     infrastructure::TomlLockfileRepository lock_repo(*file_system_);
     if (!lock_repo.save(lock_path, lock)) {
@@ -157,7 +170,7 @@ InitResult InitUseCase::execute(const std::filesystem::path& cwd, const InitOpti
     }
   }
 
-  // Write src/main.cpp
+  // Write src/main.cpp (or src/main.c for C projects).
   if (opts.generate_source) {
     const auto src_dir = cwd / "src";
     try {
@@ -170,7 +183,7 @@ InitResult InitUseCase::execute(const std::filesystem::path& cwd, const InitOpti
       return result;
     }
 
-    auto main_cpp_path = src_dir / "main.cpp";
+    const auto main_path = src_dir / (is_c ? "main.c" : "main.cpp");
     constexpr std::string_view main_cpp_content = R"(#include <iostream>
 
 int main() {
@@ -178,11 +191,18 @@ int main() {
     return 0;
 }
   )";
+    constexpr std::string_view main_c_content = R"(#include <stdio.h>
 
-    if (!write_or_fail(*file_system_, result, main_cpp_path, std::string(main_cpp_content))) {
+int main(void) {
+    puts("metis says wello");
+    return 0;
+}
+)";
+    const std::string main_content(is_c ? main_c_content : main_cpp_content);
+    if (!write_or_fail(*file_system_, result, main_path, main_content)) {
       return result;
     }
-    result.src_path = main_cpp_path.string();
+    result.src_path = main_path.string();
   }
 
   // Write CMakeLists.txt
@@ -190,9 +210,9 @@ int main() {
     const auto cmake_path = cwd / "CMakeLists.txt";
     if (!generate_and_write(*file_system_, result, cmake_path, "CMakeLists.txt", [&] {
           return generators::generate_cmake_lists(
-              project_name, opts.cmake_cpp_standard, opts.cmake_target_type,
+              project_name, is_c ? c_standard : opts.cmake_cpp_standard, opts.cmake_target_type,
               opts.cmake_enable_testing, opts.cmake_enable_sanitizers, opts.cmake_enable_warnings,
-              opts.enable_clang_tidy, opts.enable_conan, opts.dependencies);
+              opts.enable_clang_tidy, opts.enable_conan, opts.dependencies, language);
         })) {
       return result;
     }

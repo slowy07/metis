@@ -97,3 +97,27 @@ TEST(CMakeTest, GenerateCMakeListsWithTesting) {
   EXPECT_NE(content.find("add_library(test STATIC"), std::string::npos);
   EXPECT_NE(content.find("CMAKE_CXX_STANDARD 17"), std::string::npos);
 }
+
+TEST(CMakeTest, GenerateCProjectCMakeLists) {
+  std::string content =
+      generate_cmake_lists("cproj", "17", "executable", false, false, true, false, false, {}, "c");
+  EXPECT_NE(content.find("LANGUAGES C)"), std::string::npos);
+  EXPECT_NE(content.find("CMAKE_C_STANDARD 17"), std::string::npos);
+  EXPECT_NE(content.find("src/*.c"), std::string::npos);
+  EXPECT_NE(content.find("CMAKE_C_COMPILER_ID"), std::string::npos);
+  EXPECT_EQ(content.find("CMAKE_CXX_STANDARD"), std::string::npos);
+}
+
+TEST(CMakeTest, C23RaisesCMakeMinimumVersion) {
+  std::string content =
+      generate_cmake_lists("cproj", "23", "executable", false, false, true, false, false, {}, "c");
+  EXPECT_NE(content.find("cmake_minimum_required(VERSION 3.21)"), std::string::npos);
+  EXPECT_NE(content.find("CMAKE_C_STANDARD 23"), std::string::npos);
+}
+
+TEST(CMakeTest, CProjectClangTidyUsesCProperty) {
+  std::string content =
+      generate_cmake_lists("cproj", "17", "executable", false, false, true, true, false, {}, "c");
+  EXPECT_NE(content.find("C_CLANG_TIDY"), std::string::npos);
+  EXPECT_EQ(content.find("CXX_CLANG_TIDY"), std::string::npos);
+}

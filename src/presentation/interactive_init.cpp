@@ -5,6 +5,7 @@
 #include <array>
 #include <cctype>
 #include <cstring>
+#include <filesystem>
 #include <iostream>
 #include <span>
 #include <string>
@@ -12,6 +13,7 @@
 #include <utility>
 
 #include "metis/application/init_use_case.hpp"
+#include "metis/domain/config.hpp"
 #include "metis/presentation/console.hpp"
 #include "metis/presentation/summary_reporter.hpp"
 
@@ -141,6 +143,12 @@ void run_interactive_init(application::InitOptions& opts) {
 
   opts.project_name = prompt_string("Project name", opts.project_name);
 
+  static constexpr auto languages = std::to_array<std::string_view>({"c", "cpp"});
+  const std::string language_input = prompt_choice("Language", "cpp", languages);
+  const std::string normalized_language = domain::config::normalize_language(language_input);
+  opts.language = normalized_language.empty() ? "cpp" : normalized_language;
+  const bool is_c = opts.language == "c";
+
   static constexpr std::array format_style = {
       std::string_view{"google"},  std::string_view{"llvm"},   std::string_view{"chromium"},
       std::string_view{"mozilla"}, std::string_view{"webkit"}, std::string_view{"microsoft"},
@@ -168,8 +176,15 @@ void run_interactive_init(application::InitOptions& opts) {
   opts.enable_cmake = prompt_bool("Generate CMakeLists.txt", opts.enable_cmake);
   if (opts.enable_cmake) {
     opts.generate_source = true;
-    static constexpr auto standards = std::to_array<std::string_view>({"17", "20", "23"});
-    opts.cmake_cpp_standard = prompt_choice("C++ standard", "20", standards);
+    if (is_c) {
+      static constexpr auto c_standards = std::to_array<std::string_view>({"99", "11", "17", "23"});
+      const std::string standard_input = prompt_choice("C standard", "17", c_standards);
+      const std::string normalized = domain::config::normalize_c_standard(standard_input);
+      opts.cmake_c_standard = normalized.empty() ? "17" : normalized;
+    } else {
+      static constexpr auto standards = std::to_array<std::string_view>({"17", "20", "23"});
+      opts.cmake_cpp_standard = prompt_choice("C++ standard", "20", standards);
+    }
 
     static constexpr auto targets =
         std::to_array<std::string_view>({"executable", "static", "shared", "header-only"});
@@ -184,12 +199,22 @@ void run_interactive_init(application::InitOptions& opts) {
 
   opts.enable_compiler_checks = prompt_bool("Enable compiler checks", opts.enable_compiler_checks);
   if (opts.enable_compiler_checks) {
-    static constexpr auto compilers =
-        std::to_array<std::string_view>({"g++", "clang++", "gcc", "clang"});
-    opts.compiler = prompt_choice("Compiler", "g++", compilers);
+    if (is_c) {
+      static constexpr auto c_compilers = std::to_array<std::string_view>({"gcc", "clang"});
+      opts.compiler = prompt_choice("Compiler", "gcc", c_compilers);
 
-    static constexpr auto standards = std::to_array<std::string_view>({"17", "20", "23", "26"});
-    opts.compiler_cpp_standard = prompt_choice("C++ standard", "20", standards);
+      static constexpr auto c_standards = std::to_array<std::string_view>({"99", "11", "17", "23"});
+      const std::string standard_input = prompt_choice("C standard", "17", c_standards);
+      const std::string normalized = domain::config::normalize_c_standard(standard_input);
+      opts.compiler_c_standard = normalized.empty() ? "17" : normalized;
+    } else {
+      static constexpr auto compilers =
+          std::to_array<std::string_view>({"g++", "clang++", "gcc", "clang"});
+      opts.compiler = prompt_choice("Compiler", "g++", compilers);
+
+      static constexpr auto standards = std::to_array<std::string_view>({"17", "20", "23", "26"});
+      opts.compiler_cpp_standard = prompt_choice("C++ standard", "20", standards);
+    }
 
     opts.compiler_werror = prompt_bool("Treat warnings as errors (-Werror)", opts.compiler_werror);
     opts.compiler_debug_and_release =
@@ -223,7 +248,8 @@ void print_init_summary(const application::InitOptions& opts,
     summary.generated_files.emplace_back("conanfile.py");
   }
   if (!result.src_path.empty()) {
-    summary.generated_files.emplace_back("src/main.cpp");
+    const std::filesystem::path src(result.src_path);
+    summary.generated_files.emplace_back("src/" + src.filename().string());
   }
 
   SummaryReporter::print_init_summary(summary);

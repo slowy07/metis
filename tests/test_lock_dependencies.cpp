@@ -50,8 +50,14 @@ struct FakeFileSystem : domain::ports::IFileSystem {
 
 struct FakeTripletDetector : domain::ports::ITripletDetector {
   domain::Triplet triplet{
-      .os = "linux", .arch = "x86_64", .libc = "glibc", .crt = "dynamic", .cxx_standard = "20"};
-  domain::Triplet detect(std::string_view) const override { return triplet; }
+      .os = "linux", .arch = "x86_64", .libc = "glibc", .crt = "dynamic", .standard = "20"};
+  mutable std::string last_language;
+  mutable std::string last_standard;
+  domain::Triplet detect(std::string_view language, std::string_view standard) const override {
+    last_language = std::string(language);
+    last_standard = std::string(standard);
+    return triplet;
+  }
 };
 
 struct FakeSourceFetcher : domain::ports::ISourceFetcher {
@@ -103,6 +109,7 @@ struct FakeSourceFetcher : domain::ports::ISourceFetcher {
 struct Harness {
   FakeSourceFetcher* fetcher;
   FakeFileSystem* fs;
+  FakeTripletDetector* detector;
   std::unique_ptr<application::LockDependenciesUseCase> use_case;
 };
 
@@ -111,13 +118,14 @@ Harness MakeHarness(FakeSourceFetcher** out_fetcher = nullptr) {
   auto detector = std::make_unique<FakeTripletDetector>();
   auto fs = std::make_unique<FakeFileSystem>();
   auto* fetcher_ptr = fetcher.get();
+  auto* detector_ptr = detector.get();
   auto* fs_ptr = fs.get();
   if (out_fetcher != nullptr) {
     *out_fetcher = fetcher_ptr;
   }
   auto use_case = std::make_unique<application::LockDependenciesUseCase>(
       std::move(fetcher), std::move(detector), std::move(fs));
-  return Harness{fetcher_ptr, fs_ptr, std::move(use_case)};
+  return Harness{fetcher_ptr, fs_ptr, detector_ptr, std::move(use_case)};
 }
 
 domain::config::ProjectConfig BaseConfig() {
@@ -304,4 +312,27 @@ TEST(LockDependenciesTest, ZeroDependenciesWritesTripletOnlyLock) {
   EXPECT_NE(text.find("[target]"), std::string::npos);
   EXPECT_EQ(text.find("[[package]]"), std::string::npos);
   EXPECT_TRUE(result.messages.empty());
+}
+
+TEST(LockDependenciesTest, CProjectUsesCStandardTriplet) {
+  Harness h = MakeHarness();
+  h.detector->triplet = {.os = "linux",
+                         .arch = "x86_64",
+                         .libc = "glibc",
+                         .crt = "dynamic",
+                         .language = "c",
+                         .standard = "17"};
+  auto cfg = BaseConfig();
+  cfg.language = "c";
+  cfg.c_standard = "17";
+
+  auto result = h.use_case->execute(cfg, kRoot);
+
+  ASSERT_TRUE(result.success) << result.error_message;
+  EXPECT_EQ(h.detector->last_language, "c");
+  EXPECT_EQ(h.detector->last_standard, "17");
+  const auto& text = h.fs->files_.at(kRoot / ".metis.lock");
+  EXPECT_NE(text.find("triplet = \"linux-x86_64-glibc-dynamic-c17\""), std::string::npos);
+  EXPECT_NE(text.find("language = \"c\""), std::string::npos);
+  EXPECT_NE(text.find("c_standard = \"17\""), std::string::npos);
 }

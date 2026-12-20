@@ -294,6 +294,66 @@ TEST(ConfigProjectTest, DefaultsCxxStandardTo20) {
   EXPECT_EQ(cfg.cxx_standard, "20");
 }
 
+TEST(ConfigProjectTest, ParsesCProjectLanguageAndStandard) {
+  auto cfg = LoadManifest("c_project",
+                          "[project]\n"
+                          "name = \"x\"\n"
+                          "language = \"c\"\n"
+                          "c_standard = \"17\"\n\n"
+                          "[[checks]]\n"
+                          "name = \"fmt\"\n"
+                          "command = \"clang-format\"\n");
+  EXPECT_EQ(cfg.language, "c");
+  EXPECT_EQ(cfg.c_standard, "17");
+}
+
+TEST(ConfigProjectTest, DefaultsLanguageToCppAndCStandardTo17) {
+  auto cfg = LoadManifest("default_lang",
+                          "[project]\n"
+                          "name = \"x\"\n\n"
+                          "[[checks]]\n"
+                          "name = \"fmt\"\n"
+                          "command = \"clang-format\"\n");
+  EXPECT_EQ(cfg.language, "cpp");
+  EXPECT_EQ(cfg.c_standard, "17");
+}
+
+TEST(ConfigProjectTest, NormalizesLanguageAndCStandard) {
+  auto cfg = LoadManifest("normalize_c",
+                          "[project]\n"
+                          "name = \"x\"\n"
+                          "language = \"C\"\n"
+                          "c_standard = \"c17\"\n\n"
+                          "[[checks]]\n"
+                          "name = \"fmt\"\n"
+                          "command = \"clang-format\"\n");
+  EXPECT_EQ(cfg.language, "c");
+  EXPECT_EQ(cfg.c_standard, "17");
+}
+
+TEST(ConfigProjectTest, RejectsInvalidLanguage) {
+  EXPECT_THROW((void)LoadManifest("bad_lang",
+                                  "[project]\n"
+                                  "name = \"x\"\n"
+                                  "language = \"rust\"\n\n"
+                                  "[[checks]]\n"
+                                  "name = \"fmt\"\n"
+                                  "command = \"clang-format\"\n"),
+               std::runtime_error);
+}
+
+TEST(ConfigProjectTest, RejectsInvalidCStandard) {
+  EXPECT_THROW((void)LoadManifest("bad_cstd",
+                                  "[project]\n"
+                                  "name = \"x\"\n"
+                                  "language = \"c\"\n"
+                                  "c_standard = \"25\"\n\n"
+                                  "[[checks]]\n"
+                                  "name = \"fmt\"\n"
+                                  "command = \"clang-format\"\n"),
+               std::runtime_error);
+}
+
 TEST(ConfigDependenciesTest, ParsesDependencies) {
   auto cfg = LoadManifest(
       "deps_parsed",

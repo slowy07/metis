@@ -51,7 +51,15 @@ domain::Lockfile TomlLockfileRepository::load(const std::filesystem::path& path)
   lock.target.arch = get_string(*target_tbl, "arch");
   lock.target.libc = get_string(*target_tbl, "libc");
   lock.target.crt = get_string(*target_tbl, "crt");
-  lock.target.cxx_standard = get_string(*target_tbl, "cxx_standard");
+  lock.target.language = get_string(*target_tbl, "language");
+  if (lock.target.language.empty()) {
+    lock.target.language = "cpp";
+  }
+  if (lock.target.language == "c") {
+    lock.target.standard = get_string(*target_tbl, "c_standard");
+  } else {
+    lock.target.standard = get_string(*target_tbl, "cxx_standard");
+  }
 
   if (const auto* packages = tbl["package"].as_array()) {
     for (const auto& item : *packages) {

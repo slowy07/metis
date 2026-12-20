@@ -40,7 +40,8 @@ LockDependenciesResult LockDependenciesUseCase::execute(const domain::config::Pr
   try {
     domain::Lockfile lock;
     lock.version = 1;
-    lock.target = detector_->detect(cfg.cxx_standard);
+    const bool is_c = cfg.language == "c";
+    lock.target = detector_->detect(cfg.language, is_c ? cfg.c_standard : cfg.cxx_standard);
 
     infrastructure::TomlLockfileRepository repo(*file_system_);
     std::optional<domain::Lockfile> previous;

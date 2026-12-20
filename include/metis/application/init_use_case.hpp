@@ -28,7 +28,9 @@ struct InitOptions {
   int tidy_header_filter = 1;
   bool enable_cmake = false;
   bool enable_conan = false;
+  std::string language = "cpp";
   std::string cmake_cpp_standard = "20";
+  std::string cmake_c_standard = "17";
   std::string cmake_target_type = "executable";
   bool cmake_enable_testing = false;
   bool cmake_enable_sanitizers = false;
@@ -38,6 +40,7 @@ struct InitOptions {
   bool enable_compiler_checks = false;
   std::string compiler = "g++";
   std::string compiler_cpp_standard = "20";
+  std::string compiler_c_standard = "17";
   std::vector<std::string> compiler_warnings = {"Wall", "Wextra", "Wpedantic"};
   bool compiler_werror = true;
   bool compiler_debug_and_release = false;

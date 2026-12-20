@@ -10,7 +10,7 @@ namespace {
 metis::domain::Lockfile SampleLock() {
   metis::domain::Lockfile lock;
   lock.target = {
-      .os = "linux", .arch = "x86_64", .libc = "glibc", .crt = "dynamic", .cxx_standard = "20"};
+      .os = "linux", .arch = "x86_64", .libc = "glibc", .crt = "dynamic", .standard = "20"};
   lock.packages = {{.name = "zlib",
                     .source = "url",
                     .url = "https://zlib.net/zlib-1.3.1.tar.gz",

@@ -66,7 +66,8 @@ bool SanitizerChecksUseCase::execute(const domain::config::ProjectConfig& cfg,
     std::cerr << fmt::format("[INFO] Running {} sanitizer ...\n", type);
     std::string build_output;
 
-    bool build_ok = build_with_sanitizer(build_dir, flag, verbose, build_output);
+    bool build_ok =
+        build_with_sanitizer(build_dir, flag, cfg.language == "c", verbose, build_output);
 
     if (!build_ok) {
       std::cerr << "[ERROR] build with " << type << " sanitizer failed \n";
@@ -98,10 +99,11 @@ bool SanitizerChecksUseCase::execute(const domain::config::ProjectConfig& cfg,
 }
 
 bool SanitizerChecksUseCase::build_with_sanitizer(const std::filesystem::path& build_dir,
-                                                  const std::string& sanitizer_flag, bool verbose,
-                                                  std::string& output) {
+                                                  const std::string& sanitizer_flag, bool is_c,
+                                                  bool verbose, std::string& output) {
+  const std::string flags_var = is_c ? "CMAKE_C_FLAGS" : "CMAKE_CXX_FLAGS";
   std::string cmd =
-      "cmake --build " + build_dir.string() + " -- -DCMAKE_CXX_FLAGS=\"" + sanitizer_flag + "\"";
+      "cmake --build " + build_dir.string() + " -- -D" + flags_var + "=\"" + sanitizer_flag + "\"";
 
   if (verbose) {
     output = fmt::format("$ {}\n", cmd);

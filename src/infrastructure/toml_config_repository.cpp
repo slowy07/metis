@@ -260,6 +260,14 @@ domain::config::ProjectConfig TomlConfigRepository::load(const std::filesystem::
 
   cfg.project_name = tbl["project"]["name"].value_or("unnamed");
   if (const auto* project = tbl["project"].as_table()) {
+    const std::string raw_language = get_string_safe(*project, "language", "cpp");
+    const auto normalized_language = domain::config::normalize_language(raw_language);
+    cfg.language = normalized_language.empty() ? raw_language : normalized_language;
+
+    const std::string raw_c_standard = get_string_safe(*project, "c_standard", "17");
+    const auto normalized_c_standard = domain::config::normalize_c_standard(raw_c_standard);
+    cfg.c_standard = normalized_c_standard.empty() ? raw_c_standard : normalized_c_standard;
+
     const std::string raw_standard = get_string_safe(*project, "cxx_standard", "20");
     const auto normalized = domain::config::normalize_cxx_standard(raw_standard);
     cfg.cxx_standard = normalized.empty() ? raw_standard : normalized;

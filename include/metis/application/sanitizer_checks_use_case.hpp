@@ -20,7 +20,8 @@ class SanitizerChecksUseCase {
 
  private:
   bool build_with_sanitizer(const std::filesystem::path& build_dir,
-                            const std::string& sanitizer_flag, bool verbose, std::string& output);
+                            const std::string& sanitizer_flag, bool is_c, bool verbose,
+                            std::string& output);
 
   bool run_sanitizer_tests(const std::filesystem::path& build_dir, int timeout, bool verbose,
                            std::string& output);

@@ -12,7 +12,8 @@ class PosixTripletDetector final : public domain::ports::ITripletDetector {
  public:
   explicit PosixTripletDetector(domain::ports::IShellExecutor& shell);
 
-  [[nodiscard]] domain::Triplet detect(std::string_view cxx_standard) const override;
+  [[nodiscard]] domain::Triplet detect(std::string_view language,
+                                       std::string_view standard) const override;
 
  private:
   domain::ports::IShellExecutor& shell_;

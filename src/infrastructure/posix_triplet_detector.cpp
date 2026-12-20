@@ -22,9 +22,14 @@ std::string trim(std::string value) {
 
 PosixTripletDetector::PosixTripletDetector(domain::ports::IShellExecutor& shell) : shell_(shell) {}
 
-domain::Triplet PosixTripletDetector::detect(std::string_view cxx_standard) const {
+domain::Triplet PosixTripletDetector::detect(std::string_view language,
+                                             std::string_view standard) const {
+  if (language != "c" && language != "cpp") {
+    throw std::runtime_error("unsupported language: " + std::string(language));
+  }
   domain::Triplet triplet;
-  triplet.cxx_standard = std::string(cxx_standard);
+  triplet.language = std::string(language);
+  triplet.standard = std::string(standard);
 
   const std::string system = trim(shell_.exec_captured("uname -s").output_);
   triplet.arch = trim(shell_.exec_captured("uname -m").output_);

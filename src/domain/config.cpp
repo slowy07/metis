@@ -3,6 +3,7 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -27,12 +28,45 @@ std::string Check::validate() const noexcept {
   return "";
 }
 
+namespace {
+std::string lower_ascii(std::string_view value) {
+  std::string out;
+  out.reserve(value.size());
+  for (char chr : value) {
+    out += static_cast<char>(std::tolower(static_cast<unsigned char>(chr)));
+  }
+  return out;
+}
+}  // namespace
+
 std::string normalize_cxx_standard(std::string_view value) {
   if (value.starts_with("c++")) {
     value.remove_prefix(3);
   }
   if (value == "17" || value == "20" || value == "23") {
     return std::string(value);
+  }
+  return "";
+}
+
+std::string normalize_language(std::string_view value) {
+  const std::string lower = lower_ascii(value);
+  if (lower == "cpp" || lower == "c++" || lower == "cxx") {
+    return "cpp";
+  }
+  if (lower == "c") {
+    return "c";
+  }
+  return "";
+}
+
+std::string normalize_c_standard(std::string_view value) {
+  std::string lower = lower_ascii(value);
+  if (lower.starts_with("c")) {
+    lower.erase(0, 1);
+  }
+  if (lower == "99" || lower == "11" || lower == "17" || lower == "23") {
+    return lower;
   }
   return "";
 }
@@ -76,13 +110,21 @@ std::string DependencySpec::validate() const noexcept {
 }
 
 // Validates the entire project config.
-// Checks: non-empty project name, supported cxx_standard, at least one check,
+// Checks: non-empty project name, supported language/standard, at least one check,
 // valid checks, no duplicate check names, and valid unique dependencies.
 std::string ProjectConfig::validate() const noexcept {
   if (project_name.empty()) {
     return "Project name cannot be empty";
   }
-  if (normalize_cxx_standard(cxx_standard).empty()) {
+  const std::string normalized_language = normalize_language(language);
+  if (normalized_language.empty()) {
+    return fmt::format("Invalid language: `{}` (expected c or cpp)", language);
+  }
+  if (normalized_language == "c") {
+    if (normalize_c_standard(c_standard).empty()) {
+      return fmt::format("Invalid c_standard: `{}` (expected 99, 11, 17, or 23)", c_standard);
+    }
+  } else if (normalize_cxx_standard(cxx_standard).empty()) {
     return fmt::format("Invalid cxx_standard: `{}` (expected 17, 20, or 23)", cxx_standard);
   }
   if (checks.empty()) {
@@ -131,10 +173,17 @@ static std::string make_config_file_arg(const std::filesystem::path& repo_root,
 
 std::string generate_compiler_checks(const std::string& compiler, const std::string& cpp_standard,
                                      const std::vector<std::string>& warnings, bool werror,
-                                     bool debug_and_release) {
+                                     bool debug_and_release, std::string_view language,
+                                     std::string_view c_standard) {
+  const bool is_c = normalize_language(language) == "c";
+  const std::string standard = is_c ? std::string(c_standard) : cpp_standard;
+  const std::string std_flag = (is_c ? "-std=c" : "-std=c++") + standard;
+  const std::string pattern_list =
+      is_c ? R"("*.c", "*.h")" : R"("*.cpp", "*.hpp", "*.h", "*.cc", "*.c")";
+
   auto build_args = [&](const std::string& build_type) -> std::string {
     std::string args;
-    args += fmt::format("    \"-std=c++{}\",\n", cpp_standard);
+    args += fmt::format("    \"{}\",\n", std_flag);
 
     if (build_type == "debug") {
       args += "    \"-O0\",\n    \"-g\",\n    \"-D_DEBUG\",\n";
@@ -162,12 +211,12 @@ command = "{}"
 args = [
 {}
 ]
-patterns = ["*.cpp", "*.hpp", "*.h", "*.cc", "*.c"]
+patterns = [{}]
 timeout = 0
 severity = "error"
 
 )",
-        compiler, name_suffix, description, compiler, build_args(build_type));
+        compiler, name_suffix, description, compiler, build_args(build_type), pattern_list);
   };
 
   std::string result;
@@ -175,9 +224,10 @@ severity = "error"
     result += make_check("debug", "Compiler syntax check (debug configuration)", "debug");
     result += make_check("release", "Compiler syntax check (release configuration)", "release");
   } else {
-    result +=
-        make_check(cpp_standard,
-                   fmt::format("Compiler syntax check (C++{}, strict warnings)", cpp_standard), "");
+    const std::string label = is_c ? "C" : "C++";
+    result += make_check(
+        standard, fmt::format("Compiler syntax check ({}{}, strict warnings)", label, standard),
+        "");
   }
 
   return result;
@@ -188,15 +238,26 @@ severity = "error"
 std::string generate_default_config(const std::string& project_name,
                                     const std::string& fallback_style,
                                     const std::filesystem::path& repo_root,
-                                    std::string_view cxx_standard) {
+                                    std::string_view cxx_standard, std::string_view language,
+                                    std::string_view c_standard) {
   (void)repo_root;
-  const std::string standard = normalize_cxx_standard(cxx_standard).empty()
-                                   ? std::string(cxx_standard)
-                                   : normalize_cxx_standard(cxx_standard);
+  const bool is_c = normalize_language(language) == "c";
+  std::string standard;
+  std::string project_section;
+  if (is_c) {
+    standard = normalize_c_standard(c_standard).empty() ? std::string(c_standard)
+                                                        : normalize_c_standard(c_standard);
+    project_section = fmt::format("language = \"c\"\nc_standard = \"{}\"", standard);
+  } else {
+    standard = normalize_cxx_standard(cxx_standard).empty() ? std::string(cxx_standard)
+                                                            : normalize_cxx_standard(cxx_standard);
+    project_section = fmt::format("cxx_standard = \"{}\"", standard);
+  }
+  const std::string pattern_list = is_c ? R"("*.c", "*.h")" : R"("*.cpp", "*.hpp", "*.h", "*.cc")";
   return fmt::format(
       R"([project]
 name = "{}"
-cxx_standard = "{}"
+{}
 
 # Deterministic dependencies (see `metis deps lock`):
 # [[dependencies]]
@@ -213,7 +274,7 @@ args = [
   "--fallback-style={}",
   "-style=file"
 ]
-patterns = ["*.cpp", "*.hpp", "*.h", "*.cc"]
+patterns = [{}]
 
 [[checks]]
 name = "trailing-whitespace"
@@ -231,25 +292,34 @@ github_actions = false
 [execution]
 parallel = true
 )",
-      project_name, standard, fallback_style);
+      project_name, project_section, fallback_style, pattern_list);
 }
 
 // Like generate_default_config(), but adds a clang-tidy check.
 // The tidy config path is embedded as an absolute path in the check args.
-std::string generate_default_config_with_tidy(const std::string& project_name,
-                                              const std::string& fallback_style,
-                                              const std::string& tidy_preset,
-                                              const std::filesystem::path& repo_root,
-                                              std::string_view cxx_standard) {
+std::string generate_default_config_with_tidy(
+    const std::string& project_name, const std::string& fallback_style,
+    const std::string& tidy_preset, const std::filesystem::path& repo_root,
+    std::string_view cxx_standard, std::string_view language, std::string_view c_standard) {
   (void)tidy_preset;
   std::string tidy_config_arg = make_config_file_arg(repo_root, ".clang-tidy");
-  const std::string standard = normalize_cxx_standard(cxx_standard).empty()
-                                   ? std::string(cxx_standard)
-                                   : normalize_cxx_standard(cxx_standard);
+  const bool is_c = normalize_language(language) == "c";
+  std::string standard;
+  std::string project_section;
+  if (is_c) {
+    standard = normalize_c_standard(c_standard).empty() ? std::string(c_standard)
+                                                        : normalize_c_standard(c_standard);
+    project_section = fmt::format("language = \"c\"\nc_standard = \"{}\"", standard);
+  } else {
+    standard = normalize_cxx_standard(cxx_standard).empty() ? std::string(cxx_standard)
+                                                            : normalize_cxx_standard(cxx_standard);
+    project_section = fmt::format("cxx_standard = \"{}\"", standard);
+  }
+  const std::string pattern_list = is_c ? R"("*.c", "*.h")" : R"("*.cpp", "*.hpp", "*.h", "*.cc")";
   return fmt::format(
       R"([project]
 name = "{}"
-cxx_standard = "{}"
+{}
 
 # Deterministic dependencies (see `metis deps lock`):
 # [[dependencies]]
@@ -262,7 +332,7 @@ cxx_standard = "{}"
 name = "clang-format"
 command = "clang-format"
 args = ["-i", "--fallback-style={}", "-style=file"]
-patterns = ["*.cpp", "*.hpp", "*.h", "*.cc"]
+patterns = [{}]
 
 [[checks]]
 name = "clang-tidy"
@@ -272,7 +342,7 @@ args = [
   "--quiet"
 ]
 
-patterns = ["*.cpp", "*.hpp", "*.h", "*.cc"]
+patterns = [{}]
 
 [[checks]]
 name = "trailing-whitespace"
@@ -290,7 +360,7 @@ github_actions = false
 [execution]
 parallel = true
 )",
-      project_name, standard, fallback_style, tidy_config_arg);
+      project_name, project_section, fallback_style, pattern_list, tidy_config_arg, pattern_list);
 }
 
 // Generates config with clang-format + cmake-format checks.

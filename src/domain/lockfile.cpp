@@ -59,7 +59,12 @@ std::string Lockfile::to_toml() const {
   out += "arch = " + quoted(target.arch) + "\n";
   out += "libc = " + quoted(target.libc) + "\n";
   out += "crt = " + quoted(target.crt) + "\n";
-  out += "cxx_standard = " + quoted(target.cxx_standard) + "\n";
+  if (target.language == "c") {
+    out += "language = " + quoted(target.language) + "\n";
+    out += "c_standard = " + quoted(target.standard) + "\n";
+  } else {
+    out += "cxx_standard = " + quoted(target.standard) + "\n";
+  }
 
   for (const auto& pkg : sorted) {
     out += "\n[[package]]\n";

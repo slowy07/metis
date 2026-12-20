@@ -99,6 +99,7 @@ bool parse_init_flags(std::span<char*> args, metis::application::InitOptions& op
     }
   };
 
+  bool compiler_explicit = false;
   for (size_t i = 1; i < args.size(); ++i) {
     std::string arg = args[i];
     if (arg == "--style" && i + 1 < args.size()) {
@@ -126,8 +127,20 @@ bool parse_init_flags(std::span<char*> args, metis::application::InitOptions& op
       opts.generate_source = true;
     } else if (arg == "--enable-conan") {
       opts.enable_conan = true;
+    } else if (arg == "--language" && i + 1 < args.size()) {
+      const auto normalized = metis::domain::config::normalize_language(args[++i]);
+      if (normalized.empty()) {
+        return false;
+      }
+      opts.language = normalized;
     } else if (arg == "--cmake-cpp-standard" && i + 1 < args.size()) {
       opts.cmake_cpp_standard = to_lower(args[++i]);
+    } else if (arg == "--cmake-c-standard" && i + 1 < args.size()) {
+      const auto normalized = metis::domain::config::normalize_c_standard(args[++i]);
+      if (normalized.empty()) {
+        return false;
+      }
+      opts.cmake_c_standard = normalized;
     } else if (arg == "--cmake-target-type" && i + 1 < args.size()) {
       opts.cmake_target_type = to_lower(args[++i]);
     } else if (arg == "--cmake-enable-testing") {
@@ -142,8 +155,15 @@ bool parse_init_flags(std::span<char*> args, metis::application::InitOptions& op
       opts.enable_compiler_checks = true;
     } else if (arg == "--compiler" && i + 1 < args.size()) {
       opts.compiler = args[++i];
+      compiler_explicit = true;
     } else if (arg == "--compiler-cpp-standard" && i + 1 < args.size()) {
       opts.compiler_cpp_standard = to_lower(args[++i]);
+    } else if (arg == "--compiler-c-standard" && i + 1 < args.size()) {
+      const auto normalized = metis::domain::config::normalize_c_standard(args[++i]);
+      if (normalized.empty()) {
+        return false;
+      }
+      opts.compiler_c_standard = normalized;
     } else if (arg == "--compiler-werror") {
       opts.compiler_werror = true;
     } else if (arg == "--compiler-no-werror") {
@@ -153,6 +173,9 @@ bool parse_init_flags(std::span<char*> args, metis::application::InitOptions& op
     } else if (arg == "--enable-security-checks" || arg == "--security-checks") {
       opts.enable_security_checks = true;
     }
+  }
+  if (opts.language == "c" && !compiler_explicit) {
+    opts.compiler = "gcc";
   }
   return true;
 }
@@ -1231,11 +1254,14 @@ int main(int argc, char** argv) {
       "  --tidy-header-filter <0|1|2>           Header filter level\n"
       "  --enable-cmake, --cmake                Generate CMakeLists.txt\n"
       "  --enable-conan                         Generate conanfile.py\n"
+      "  --language <c|cpp>                     Project language [default: cpp]\n"
       "  --cmake-cpp-standard <17|20|23>        C++ standard for CMake\n"
+      "  --cmake-c-standard <99|11|17|23>       C standard for CMake\n"
       "  --cmake-target-type <executable|...>   CMake target type\n"
       "  --cmake-enable-testing                 Enable testing in CMake\n"
       "  --cmake-enable-sanitizers              Enable sanitizers in CMake\n"
-      "  --generate-src                         Generate src/main.cpp\n"
+      "  --compiler-c-standard <99|11|17|23>    C standard for compiler checks\n"
+      "  --generate-src                         Generate src/main.cpp or src/main.c\n"
       "  --interactive, -i                      Run interactive wizard\n");
 
   app.set_subcommand_help(

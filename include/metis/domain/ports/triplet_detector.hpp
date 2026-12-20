@@ -10,7 +10,8 @@ namespace metis::domain::ports {
 struct ITripletDetector {
   virtual ~ITripletDetector() = default;
 
-  [[nodiscard]] virtual Triplet detect(std::string_view cxx_standard) const = 0;
+  [[nodiscard]] virtual Triplet detect(std::string_view language,
+                                       std::string_view standard) const = 0;
 };
 
 }  // namespace metis::domain::ports

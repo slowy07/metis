@@ -262,3 +262,93 @@ TEST(BinaryRuntimeTest, DepsVerifyDetectsTamperedCache) {
 
   EXPECT_EQ(ExitCode(RunIn(proj, "deps verify")), 6);
 }
+
+TEST(BinaryRuntimeTest, InitCProjectScaffoldsCArtifacts) {
+  ScratchDir scratch;
+
+  ASSERT_EQ(RunIn(scratch.path(),
+                  "init --style google --language c --enable-cmake --enable-compiler-checks"),
+            0);
+  const auto manifest = ReadFile(scratch.path() / ".metis.toml");
+  EXPECT_NE(manifest.find("language = \"c\""), std::string::npos);
+  EXPECT_NE(manifest.find("c_standard = \"17\""), std::string::npos);
+  EXPECT_NE(manifest.find("-std=c17"), std::string::npos);
+  EXPECT_NE(manifest.find("compiler-gcc-17"), std::string::npos);
+  EXPECT_TRUE(std::filesystem::exists(scratch.path() / "src" / "main.c"));
+  EXPECT_FALSE(std::filesystem::exists(scratch.path() / "src" / "main.cpp"));
+  const auto cmake = ReadFile(scratch.path() / "CMakeLists.txt");
+  EXPECT_NE(cmake.find("LANGUAGES C)"), std::string::npos);
+  EXPECT_NE(cmake.find("CMAKE_C_STANDARD 17"), std::string::npos);
+  const auto lock = ReadFile(scratch.path() / ".metis.lock");
+  EXPECT_NE(lock.find("-c17\""), std::string::npos);
+  EXPECT_NE(lock.find("c_standard = \"17\""), std::string::npos);
+}
+
+TEST(BinaryRuntimeTest, InitCProjectRespectsExplicitCompilerAndCStandard) {
+  ScratchDir scratch;
+
+  ASSERT_EQ(RunIn(scratch.path(),
+                  "init --style google --language c --compiler clang "
+                  "--cmake-c-standard 23 --compiler-c-standard 11 "
+                  "--enable-compiler-checks --enable-cmake"),
+            0);
+  const auto manifest = ReadFile(scratch.path() / ".metis.toml");
+  EXPECT_NE(manifest.find("-std=c11"), std::string::npos);
+  EXPECT_NE(manifest.find("compiler-clang-11"), std::string::npos);
+  const auto cmake = ReadFile(scratch.path() / "CMakeLists.txt");
+  EXPECT_NE(cmake.find("CMAKE_C_STANDARD 23"), std::string::npos);
+  EXPECT_NE(cmake.find("cmake_minimum_required(VERSION 3.21)"), std::string::npos);
+  const auto lock = ReadFile(scratch.path() / ".metis.lock");
+  EXPECT_NE(lock.find("-c23\""), std::string::npos);
+}
+
+TEST(BinaryRuntimeTest, InitRejectsInvalidLanguageAndCStandard) {
+  ScratchDir scratch;
+
+  EXPECT_NE(RunIn(scratch.path(), "init --style google --language rust"), 0);
+  EXPECT_FALSE(std::filesystem::exists(scratch.path() / ".metis.toml"));
+  EXPECT_NE(RunIn(scratch.path(), "init --style google --language c --cmake-c-standard banana"), 0);
+  EXPECT_FALSE(std::filesystem::exists(scratch.path() / ".metis.toml"));
+}
+
+TEST(BinaryRuntimeTest, CProjectDepsVerifyPassesOnFreshInit) {
+  ScratchDir scratch;
+
+  ASSERT_EQ(RunIn(scratch.path(), "init --style google --language c"), 0);
+  ASSERT_FALSE(GitInitCommit(scratch.path()).empty());
+  EXPECT_EQ(ExitCode(RunIn(scratch.path(), "deps verify")), 0);
+}
+
+TEST(BinaryRuntimeTest, CProjectDepsLockResolvesLocalGitDependency) {
+  ScratchDir scratch;
+  const auto proj = scratch.path() / "proj";
+  const auto dep = scratch.path() / "dep";
+  std::filesystem::create_directories(dep);
+  WriteFile(dep / "a.txt", "hello\n");
+  const auto commit = GitInitCommit(dep);
+  std::filesystem::create_directories(proj);
+  WriteFile(proj / ".metis.toml",
+            "[project]\n"
+            "name = \"p\"\n"
+            "language = \"c\"\n"
+            "c_standard = \"17\"\n\n"
+            "[[checks]]\n"
+            "name = \"fmt\"\n"
+            "command = \"clang-format\"\n"
+            "patterns = [\"*.c\"]\n\n"
+            "[[dependencies]]\n"
+            "name = \"dep\"\n"
+            "source = \"git\"\n"
+            "url = \"" +
+                dep.string() +
+                "\"\n"
+                "ref = \"" +
+                commit + "\"\n");
+  (void)GitInitCommit(proj);
+
+  ASSERT_EQ(ExitCode(RunIn(proj, "deps lock")), 0);
+  const auto lock = ReadFile(proj / ".metis.lock");
+  EXPECT_NE(lock.find("-c17\""), std::string::npos);
+  EXPECT_NE(lock.find("language = \"c\""), std::string::npos);
+  EXPECT_EQ(ExitCode(RunIn(proj, "deps verify")), 0);
+}

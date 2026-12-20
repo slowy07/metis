@@ -46,7 +46,9 @@ VerifyDependenciesResult VerifyDependenciesUseCase::execute(
 
   try {
     const std::string expected_triplet = lock.target.render();
-    const std::string actual_triplet = detector_->detect(cfg.cxx_standard).render();
+    const bool is_c = cfg.language == "c";
+    const std::string actual_triplet =
+        detector_->detect(cfg.language, is_c ? cfg.c_standard : cfg.cxx_standard).render();
     if (expected_triplet != actual_triplet) {
       result.issues.push_back("target triplet mismatch: lock has " + expected_triplet +
                               ", current is " + actual_triplet);
