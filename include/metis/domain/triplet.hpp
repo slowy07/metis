@@ -1,8 +1,6 @@
 #ifndef METIS_DOMAIN_TRIPLET_HPP
 #define METIS_DOMAIN_TRIPLET_HPP
 
-#include <fmt/format.h>
-
 #include <string>
 
 namespace metis::domain {
@@ -16,7 +14,7 @@ struct Triplet {
   std::string cxx_standard;
 
   [[nodiscard]] std::string render() const {
-    return fmt::format("{}-{}-{}-{}-cxx{}", os, arch, libc, crt, cxx_standard);
+    return os + "-" + arch + "-" + libc + "-" + crt + "-cxx" + cxx_standard;
   }
 };
 
