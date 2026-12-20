@@ -10,8 +10,9 @@ Fast, C++20-powered pre-commit hook and CI generator. Ensures code quality befor
 
 ## Features
 
+- **C and C++ project support** : scaffold and manage C or C++ projects, including manifests, compiler checks, CMake, and dependency locks
 - **Parallel check execution** : run linters concurrently via Bash background jobs
-- **Pattern-aware filtering** : apply checks only to matching file extensions (`.cpp`, `.hpp`, etc.)
+- **Pattern-aware filtering** : apply checks only to matching file extensions (`.cpp`, `.hpp`, `.c`, `.h`, etc.)
 - **Zero runtime dependencies** : single static binary; no Python/Node required
 - **Auto-generate CI workflows** : GitHub Actions and GitLab CI workflows mirroring local hooks
 - **.clang-format scaffolding** : generate `.clang-format` with configurable style presets
@@ -66,10 +67,10 @@ metis run --all-files
 | `run` | Execute checks on files (staged by default; `--diff-only` = diff only, `--all-files` = tracked) |
 | `generate-gha` | Write GitHub Actions workflow to `.github/workflows/metis.yml` |
 | `generate-gitlab` | Write GitLab CI workflow to `.gitlab-ci.yml` |
-| `toolchain install` | Install a C++ toolchain through the system package manager (`metis toolchain install gcc@13 [--dry-run]`) |
+| `toolchain install` | Install a C/C++ toolchain through the system package manager (`metis toolchain install gcc@13 [--dry-run]`) |
 | `test` | Run ctest and optional coverage checks |
 | `sanitizer` | Run sanitizer checks (ASan, UBSan, TSan, LSan) |
-| `deps` | Check and manage dependencies (Conan, vcpkg, CMake FetchContent): inspect, tree/graph, check updates, add/remove/update |
+| `deps` | Check and manage dependencies (Conan, vcpkg, CMake FetchContent): inspect, tree/graph, check updates, add/remove/update, `lock`/`verify` |
 | `build` | Configure and build the project with CMake |
 | `perf` | Run performance checks (build time, binary size, benchmarks); `--level quick` = binary size only; default: `full` |
 | `--version`, `-v` | Print version and exit |
@@ -144,6 +145,9 @@ How it works:
     - Press enter to acept the detault value who in `[bracket value info]`
     - Type value to overriding
     - Invalid input is rejected with a warning; and the prompt are repeats
+    - After project name, the wizard asks for the language (`c` or `cpp`, default `cpp`).
+      Choosing `c` changes the CMake/compiler defaults to C (`gcc`, C standards
+      `99|11|17|23`, default `17`).
 
 ```bash
 metis init --interactive # or using -i
@@ -183,6 +187,7 @@ metis init --enable-clang-tidy --tidy-header-filter 1
 metis init \
   --style google \
   --name my-project \
+  --language cpp \
   --indent-width 4 \
   --column-limit 120 \
   --pointer-alignment Left \
@@ -192,6 +197,13 @@ metis init \
   --tidy-severity error \
   --enable-security-checks
 ```
+
+`--language` accepts `c` or `cpp` (aliases `c++` and `cxx` normalize to `cpp`).
+C projects write `language = "c"` and `c_standard = "17"` to `.metis.toml`,
+use `*.c`/`*.h` check patterns, and default `--compiler` to `gcc`.
+`--cmake-c-standard` and `--compiler-c-standard` accept `99`, `11`, `17`, or
+`23` (default `17`). Invalid values for `--language`, `--cmake-c-standard`,
+or `--compiler-c-standard` exit with `INVALID_ARGUMENTS` and write no files.
 
 `--enable-security-checks` adds `metis-security` (hardcoded secrets / dangerous
 functions) and `metis-dep-security` (dependency vulnerability scan) checks to
@@ -313,7 +325,7 @@ Requires `metis init --enable-clang-tidy` to have created `.clang-tidy`.
 
 ### CMake Scaffolding
 
-`metis init --enable-cmake` generates a production-grade `CMakeLists.txt` and a minimal `src/main.cpp`:
+`metis init --enable-cmake` generates a production-grade `CMakeLists.txt` and a minimal `src/main.cpp` (or `src/main.c` for C projects):
 
 ```bash
 metis init --enable-cmake
@@ -321,13 +333,15 @@ metis init --enable-cmake
 
 Creates:
 - `CMakeLists.txt`: full CMake project configuration
-- `src/main.cpp`: entry point with `main()` stub
+- `src/main.cpp` (C++ project) or `src/main.c` (C project): entry point with `main()` stub
 
 **CMake Options**
 
 | Flag | Values | Default | Description |
 |------|--------|---------|-------------|
+| `--language` | `c`, `cpp` | `cpp` | Project language |
 | `--cmake-cpp-standard` | `17`, `20`, `23` | `20` | C++ standard version |
+| `--cmake-c-standard` | `99`, `11`, `17`, `23` | `17` | C standard version (used when `--language c`) |
 | `--cmake-target-type` | `executable`, `static`, `shared`, `header-only` | `executable` | Build target type |
 | `--cmake-enable-testing` | (flag) | off | Add `enable_testing()` + `add_subdirectory(tests)` |
 | `--cmake-enable-sanitizers` | (flag) | off | AddressSanitizer + UBSan (Debug only) |
@@ -335,14 +349,16 @@ Creates:
 
 **What the generated CMakeLists.txt includes:**
 
-- `cmake_minimum_required(VERSION 3.20)` with project declaration
-- C++ standard enforcement (`CMAKE_CXX_STANDARD_REQUIRED ON`, extensions OFF)
+- `cmake_minimum_required(VERSION 3.20)` with project declaration (C23 projects use `VERSION 3.21`)
+- Language standard enforcement:
+  - C++: `LANGUAGES CXX`, `CMAKE_CXX_STANDARD_REQUIRED ON`, extensions OFF
+  - C: `LANGUAGES C`, `CMAKE_C_STANDARD`, `CMAKE_C_STANDARD_REQUIRED ON`, extensions OFF
 - Build type configuration (Debug + Release)
 - `CMAKE_EXPORT_COMPILE_COMMANDS` for IDE support
-- Source file and include directory setup
+- Source file and include directory setup (`src/*.cpp` for C++, `src/*.c` for C)
 - Compiler warnings: `-Wall -Wextra -Wpedantic -Wconversion -Wshadow` (GCC/Clang) or `/W4` (MSVC)
 - Sanitizers: address + undefined behaviour in Debug builds
-- **clang-tidy integration** (if `--enable-clang-tidy` was also passed)
+- **clang-tidy integration** (if `--enable-clang-tidy` was also passed; `CXX_CLANG_TIDY` for C++, `C_CLANG_TIDY` for C)
 - **clang-format** custom target (`make format`)
 - Testing: `enable_testing() + add_subdirectory(tests)` (if `--cmake-enable-testing`)
 - Installation rules with GNUInstallDirs
@@ -352,6 +368,12 @@ Creates:
 ```bash
 # Minimal C++20 executable project
 metis init --enable-cmake
+
+# Minimal C17 executable project
+metis init --language c --enable-cmake
+
+# C23 project with compiler checks (defaults to gcc)
+metis init --language c --cmake-c-standard 23 --enable-cmake --enable-compiler-checks
 
 # C++17 static library with testing
 metis init --enable-cmake --cmake-cpp-standard 17 --cmake-target-type static --cmake-enable-testing
@@ -383,13 +405,38 @@ metis init \
   --style google
 ```
 
-**Generate `src/main.cpp` without CMake:**
+**Generate `src/main.cpp` or `src/main.c` without CMake:**
 
 ```bash
 metis init --generate-src
 ```
 
-Creates only `src/main.cpp`, no `CMakeLists.txt`.
+Creates only `src/main.cpp` for C++ projects or `src/main.c` for C projects, no `CMakeLists.txt`.
+
+---
+
+### C Projects
+
+Set `language = "c"` in `.metis.toml` (or pass `--language c` to `metis init`):
+
+```toml
+[project]
+name = "my-c-project"
+language = "c"
+c_standard = "17"
+```
+
+- `language` defaults to `"cpp"`. Existing manifests without `language` load as C++.
+- `c_standard` accepts `99`, `11`, `17`, or `23` (default `17`) and is validated for C projects.
+- `metis init --language c` writes C check patterns (`*.c`, `*.h`), `src/main.c`,
+  and a C `CMakeLists.txt`; compiler checks default to `gcc` and `-std=c17`.
+- `metis deps lock` records a C triplet such as `linux-x86_64-glibc-dynamic-c17`
+  and a `[target]` block with `language = "c"` and `c_standard`. C++ projects
+  keep the existing `cxx_standard` lock format, and old lockfiles without
+  `language` load as C++.
+- `metis deps verify` compares the detected target triplet against `.metis.lock`.
+- `metis sanitizer` passes `CMAKE_C_FLAGS` for C projects and `CMAKE_CXX_FLAGS`
+  for C++ projects.
 
 ---
 

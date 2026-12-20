@@ -381,6 +381,9 @@ metis uses a TOML configuration file (default: `.metis.toml` in the current work
 ```toml
 [project]
 name = "my-project"
+language = "cpp"          # "cpp" (default) or "c"
+cxx_standard = "20"       # C++ projects
+# c_standard = "17"       # C projects: "99", "11", "17", or "23"
 
 [[checks]]
 name = "clang-format"
@@ -441,6 +444,9 @@ exclude = ["services/legacy"]
 | Section | Key | Type | Default | Description |
 |---------|-----|------|---------|-------------|
 | `[project]` | `name` | string | `"unnamed"` | Project name, embedded in generated scripts |
+| `[project]` | `language` | string | `"cpp"` | Project language: `cpp` (aliases `c++`, `cxx`) or `c` |
+| `[project]` | `cxx_standard` | string | `"20"` | C++ standard (`17`, `20`, or `23`); validated for C++ projects |
+| `[project]` | `c_standard` | string | `"17"` | C standard (`99`, `11`, `17`, or `23`); validated for C projects |
 | `[[checks]]` | `name` | string | _required_ | Human-readable check name |
 | `[[checks]]` | `description` | string | `""` | Free-text description of the check |
 | `[[checks]]` | `enabled` | bool | `true` | Set `false` to skip the check entirely |
@@ -501,6 +507,11 @@ When loading a configuration file, `ProjectConfig::validate()` enforces these ru
 5. Duplicate check names are rejected.
 6. `timeout` cannot be negative.
 7. `severity` must be `error`, `warning`, or `info`.
+8. `language` must normalize to `cpp` (`cpp`, `c++`, `cxx`) or `c` (case-insensitive).
+9. For C projects, `c_standard` must normalize to `99`, `11`, `17`, or `23`
+   (optional leading `c` is accepted). `cxx_standard` is not validated.
+10. For C++ projects, `cxx_standard` must be `17`, `20`, or `23` (optional
+    lowercase `c++` prefix is accepted).
 
 Validation errors return a descriptive error string. All validation is also available via `ProjectConfig::is_valid()`.
 
@@ -523,7 +534,7 @@ Core Workflow:
   install-compiler Download and install a C++ toolchain
   test            Run test and optional coverage checks
   sanitizer       Run sanitizer checks (ASan, UBSan, TSan, LSan)
-  deps            Check and manage dependencies (Conan, vcpkg, CMake FetchContent): inspect, tree/graph, check updates, add/remove/update
+  deps            Check and manage dependencies (Conan, vcpkg, CMake FetchContent): inspect, tree/graph, check updates, add/remove/update, lock/verify
   sync            Sync environment: refresh hooks/workflows + validate checks
   build           Configure and build the project with CMake
   perf            Run performance checks (build time, binary size, benchmarks);
@@ -547,7 +558,9 @@ Subcommands:
         --tidy-severity <note|warning|error>
         --tidy-header-filter <0|1|2>
         --enable-cmake, --cmake
+        --language <c|cpp>
         --cmake-cpp-standard <17|20|23>
+        --cmake-c-standard <99|11|17|23>
         --cmake-target-type <executable|static|shared|header-only>
         --cmake-enable-testing
         --cmake-enable-sanitizers
@@ -555,6 +568,7 @@ Subcommands:
         --enable-compiler-checks, --compiler-checks
         --compiler <g++|clang++|gcc|clang>
         --compiler-cpp-standard <17|20|23|26>
+        --compiler-c-standard <99|11|17|23>
         --compiler-werror / --compiler-no-werror
         --compiler-debug-and-release
 
@@ -684,15 +698,26 @@ Creates both `.metis.toml` and `.clang-format` with sensible defaults in the cur
 | `--tidy-preset <name>` | Tidy check preset: `minimal`, `standard`, `strict`, `custom` (default: `standard`) |
 | `--tidy-severity <s>` | Warnings-as-errors level: `note` (off), `warning` (compiler only), `error` (all) (default: `error`) |
 | `--tidy-header-filter <0\|1\|2>` | Header filtering: `0`=none, `1`=project, `2`=all (default: `1`) |
-| `--enable-cmake`, `--cmake` | Enable CMake scaffolding (generates `CMakeLists.txt` + `src/main.cpp`) |
+| `--enable-cmake`, `--cmake` | Enable CMake scaffolding (generates `CMakeLists.txt` + `src/main.cpp` for C++ or `src/main.c` for C) |
+| `--language <c\|cpp>` | Project language (default: `cpp`; aliases `c++`, `cxx` normalize to `cpp`) |
 | `--enable-conan` | Generate `conanfile.py` alongside CMakeLists.txt (uses `find_package` instead of `FetchContent`) |
 | `--cmake-cpp-standard <n>` | C++ standard: `17`, `20`, `23` (default: `20`) |
+| `--cmake-c-standard <n>` | C standard: `99`, `11`, `17`, `23` (default: `17`) |
 | `--cmake-target-type <t>` | Build target: `executable`, `static`, `shared`, `header-only` (default: `executable`) |
 | `--cmake-enable-testing` | Add testing infrastructure to generated `CMakeLists.txt` |
 | `--cmake-enable-sanitizers` | Enable AddressSanitizer + UBSan in Debug builds |
-| `--generate-src` | Generate `src/main.cpp` without CMake (implied by `--enable-cmake`) |
+| `--generate-src` | Generate `src/main.cpp` or `src/main.c` without CMake (implied by `--enable-cmake`) |
+| `--compiler-c-standard <n>` | C standard for compiler checks: `99`, `11`, `17`, `23` (default: `17`) |
 
 When `--enable-clang-tidy` is used, three files are created: `.metis.toml`, `.clang-format`, and `.clang-tidy` with the chosen preset.
+
+`init` also writes `.metis.lock` and `.metis/cache/sources/`. C projects write
+`language = "c"` and `c_standard` to `.metis.toml`, use `*.c`/`*.h` patterns,
+write `src/main.c`, and default `--compiler` to `gcc` when it is not passed.
+Invalid `--language`, `--cmake-c-standard`, or `--compiler-c-standard` values
+return `INVALID_ARGUMENTS` and create no files. In interactive mode, the
+wizard prompts for language after project name and uses C defaults (`gcc`,
+standards `99|11|17|23`, default `17`) when C is selected.
 
 Project name is auto-detected from the current working directory name if `--name` is not provided. Existing files are overwritten.
 
@@ -814,6 +839,9 @@ struct Check {
 
 struct ProjectConfig {
   std::string project_name = "unnamed";
+  std::string language = "cpp";        // "cpp" or "c"
+  std::string cxx_standard = "20";     // C++ projects
+  std::string c_standard = "17";       // C projects
   std::vector<Check> checks;
   std::vector<std::string> exclude_paths;
   bool generate_local_hook = true;
@@ -853,11 +881,12 @@ struct ProjectConfig {
 ```
 
 Free functions for config string generation (no I/O):
-- `generate_default_config()`: basic TOML template
-- `generate_default_config_with_tidy()`: TOML with clang-tidy check
+- `generate_default_config()`: basic TOML template (accepts optional language and C standard; C++ output stays unchanged)
+- `generate_default_config_with_tidy()`: TOML with clang-tidy check (language-aware patterns)
 - `generate_default_config_with_cmake()`: TOML with cmake check
-- `generate_compiler_checks()`: `[[checks]]` blocks that syntax-check files with a compiler
+- `generate_compiler_checks()`: `[[checks]]` blocks that syntax-check files with a compiler (`-std=c++...` or `-std=c...`)
 - `generate_sanitizer_config()`: `[sanitizers]` section with enabled flag and types
+- `normalize_language()`, `normalize_cxx_standard()`, `normalize_c_standard()`: normalize manifest values and return empty string when unsupported
 
 #### check.hpp: Generic Check Abstraction
 
@@ -942,7 +971,10 @@ struct InitOptions {
   std::string tidy_severity = "error";
   int tidy_header_filter = 1;
   bool enable_cmake = false;
+  bool enable_conan = false;
+  std::string language = "cpp";
   std::string cmake_cpp_standard = "20";
+  std::string cmake_c_standard = "17";
   std::string cmake_target_type = "executable";
   bool cmake_enable_testing = false;
   bool cmake_enable_sanitizers = false;
@@ -952,6 +984,7 @@ struct InitOptions {
   bool enable_compiler_checks = false;
   std::string compiler = "g++";
   std::string compiler_cpp_standard = "20";
+  std::string compiler_c_standard = "17";
   std::vector<std::string> compiler_warnings = {"Wall", "Wextra", "Wpedantic"};
   bool compiler_werror = true;
   bool compiler_debug_and_release = false;
@@ -963,7 +996,9 @@ class InitUseCase {
 };
 ```
 
-Creates `.metis.toml`, `.clang-format`, optionally `.clang-tidy`, `CMakeLists.txt`, and `src/main.cpp`.
+Creates `.metis.toml`, `.clang-format`, `.metis.lock`, `.metis/cache/sources/`,
+optionally `.clang-tidy`, `CMakeLists.txt`, and `src/main.cpp` (or `src/main.c`
+for C projects).
 
 #### install_use_case.hpp
 
@@ -1150,7 +1185,7 @@ Stateless free functions in `metis::generators` namespace:
 |-----------|-----------|
 | `clang_format_generator` | `generate_clang_format(style, indent_width, column_limit, pointer_alignment, brace_style)`, `generate_clang_format_style(style)` |
 | `clang_tidy_generator` | `generate_clang_tidy(preset, severity, header_filter_level)`, `get_preset_checks(preset)` |
-| `cmake_generator` | `generate_cmake_lists(project_name, cpp_standard, target_type, enable_testing, enable_sanitizers, enable_warnings, enable_clang_tidy, enable_conan, dependencies)` |
+| `cmake_generator` | `generate_cmake_lists(project_name, cpp_standard, target_type, enable_testing, enable_sanitizers, enable_warnings, enable_clang_tidy, enable_conan, dependencies, language)` (emits C or C++ project settings; C23 requires CMake 3.21) |
 | `conan_generator` | `generate_conanfile(project_name, cpp_standard, enable_testing, dependencies)` |
 
 All return `std::string`: pure string generation, no I/O.
@@ -1168,10 +1203,11 @@ main()
 ├── subcommand == "init"
 │   ├── Manual argv loop for init flags
 │   ├── Wire TomlConfigRepository + OsFileSystem
-│   ├── InitUseCase(config_repo, fs).execute(cwd, opts)
-│   │   ├── Generates .metis.toml, .clang-format
+│   ├── InitUseCase(config_repo, fs, detector).execute(cwd, opts)
+│   │   ├── Generates .metis.toml, .clang-format, .metis.lock, cache skeleton
 │   │   ├── [if tidy] Generates .clang-tidy
-│   │   ├── [if cmake] Generates CMakeLists.txt + src/main.cpp
+│   │   ├── [if generate_source] Generates src/main.cpp or src/main.c
+│   │   ├── [if cmake] Generates CMakeLists.txt
 │   │   └── Writes files via IConfigRepository/IFileSystem
 ├── subcommand == "install"
 │   ├── Wire TomlConfigRepository + OsFileSystem + CliGitRepository
@@ -1210,6 +1246,8 @@ main()
 │   ├── Load config
 │   └── SanitizerChecksUseCase(shell, fs).execute(cfg, repo_root, verbose)
 ├── subcommand == "deps"
+│   ├── [lock|verify] LockDependenciesUseCase / VerifyDependenciesUseCase
+│   │   └── Uses project language/standard for target triplet (C or C++)
 │   ├── Wire TomlConfigRepository + OsFileSystem + ProcessShellExecutor
 │   ├── Load config
 │   └── DependencyCheckUseCase(shell, fs).execute(repo_root, opts)

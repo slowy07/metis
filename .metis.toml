@@ -1,5 +1,6 @@
 [project]
 name = "metis"
+cxx_standard = "20"
 
 [[checks]]
 name = "clang-format"
@@ -12,13 +13,49 @@ args = [
 patterns = ["*.cpp", "*.hpp", "*.h", "*.cc"]
 
 [[checks]]
+name = "clang-tidy"
+description = "Static analysis (standard preset)"
+command = "clang-tidy"
+args = [
+  "--config-file=.clang-tidy",
+  "--quiet",
+  "--",
+  "-std=c++20",
+  "-Iinclude"
+]
+patterns = ["src/**"]
+
+[[checks]]
 name = "trailing-whitespace"
 command = "grep"
 args = ["-E", "--text", "[[:space:]]+$"]
-patterns = ["*"]
+patterns = ["*.cpp", "*.hpp", "*.h", "*.cc", "*.c", "*.md", "*.toml", "*.txt", "*.sh", "*.ps1"]
+
+[[checks]]
+name = "compiler-g++-20"
+description = "Compiler syntax check (C++20, strict warnings)"
+command = "g++"
+args = [
+  "-std=c++20",
+  "-Wall",
+  "-Wextra",
+  "-Wpedantic",
+  "-Werror",
+  "-Iinclude"
+]
+patterns = ["src/**", "include/**"]
 
 [exclude]
-paths = ["build/", "third_party/", ".git/"]
+paths = [
+  "build/",
+  "build-rel/",
+  "third_party/",
+  ".git/",
+  ".cache/",
+  ".metis/",
+  ".metis-cache/",
+  "CMakeFiles/"
+]
 
 [output]
 local_hook = true

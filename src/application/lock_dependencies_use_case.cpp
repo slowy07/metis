@@ -49,7 +49,9 @@ LockDependenciesResult LockDependenciesUseCase::execute(const domain::config::Pr
       previous = repo.load(lock_path);
     }
 
-    file_system_->create_directories(cache_root);
+    if (!file_system_->create_directories(cache_root)) {
+      throw std::runtime_error("failed to create " + cache_root.string());
+    }
 
     for (const auto& dep : cfg.dependencies) {
       domain::LockedPackage pkg;
@@ -109,7 +111,9 @@ LockDependenciesResult LockDependenciesUseCase::execute(const domain::config::Pr
           if (file_system_->exists(dir)) {
             fetcher_->remove_tree(dir);
           }
-          file_system_->create_directories(dir);
+          if (!file_system_->create_directories(dir)) {
+            throw std::runtime_error("failed to create " + dir.string());
+          }
           fetcher_->fetch_url(dep.url, file);
           const std::string actual = fetcher_->hash_file(file);
           if (actual != dep.sha256) {

@@ -25,10 +25,10 @@ Exit code `0` = all checks passed, non-zero = at least one failed.
 | `run` | Execute configured checks on files |
 | `generate-gha` | Write `.github/workflows/metis.yml` |
 | `generate-gitlab` | Write `.gitlab-ci.yml` |
-| `toolchain install` | Install a C++ toolchain through the system package manager (`metis toolchain install gcc@13 [--dry-run]`) |
+| `toolchain install` | Install a C/C++ toolchain through the system package manager (`metis toolchain install gcc@13 [--dry-run]`) |
 | `test` | Run ctest and optional coverage checks |
 | `sanitizer` | Run sanitizer checks (ASan, UBSan, TSan, LSan) |
-| `deps` | Check and manage dependencies (Conan, vcpkg, CMake FetchContent): inspect, tree/graph, check updates, add/remove/update |
+| `deps` | Check and manage dependencies (Conan, vcpkg, CMake FetchContent): inspect, tree/graph, check updates, add/remove/update; `deps lock` / `deps verify` for deterministic locks |
 | `build` | Configure and build the project with CMake |
 | `perf` | Run performance checks (build time, binary size, benchmarks); `--level quick` = binary size only; default: `full` |
 | `-h, --help` / `-v, --version` | Help / version |
@@ -58,7 +58,9 @@ metis init --style google --enable-clang-tidy
 | `--tidy-severity` | `note`, `warning`, `error` | `error` |
 | `--tidy-header-filter` | `0` none, `1` project, `2` all | `1` |
 | `--enable-cmake`, `--cmake` | flag | off |
+| `--language` | `c`, `cpp` (aliases `c++`, `cxx` normalize to `cpp`) | `cpp` |
 | `--cmake-cpp-standard` | `17`, `20`, `23` | `20` |
+| `--cmake-c-standard` | `99`, `11`, `17`, `23` | `17` |
 | `--cmake-target-type` | `executable`, `static`, `shared`, `header-only` | `executable` |
 | `--cmake-enable-testing` | flag | off |
 | `--cmake-enable-sanitizers` | flag | off |
@@ -66,22 +68,34 @@ metis init --style google --enable-clang-tidy
 | `--add-dep` | package name (repeatable) | - |
 | `--generate-src` | flag | off |
 | `--enable-compiler-checks`, `--compiler-checks` | flag | off |
-| `--compiler` | `g++`, `clang++`, `gcc`, `clang` | `g++` |
+| `--compiler` | `g++`, `clang++`, `gcc`, `clang` | `g++` (`gcc` for C when omitted) |
 | `--compiler-cpp-standard` | `17`, `20`, `23`, `26` | `20` |
+| `--compiler-c-standard` | `99`, `11`, `17`, `23` | `17` |
 | `--compiler-werror` / `--compiler-no-werror` | flag | on |
 | `--compiler-debug-and-release` | flag | off |
 | `--enable-security-checks`, `--security-checks` | flag | off |
 
 What `init` creates: `.metis.toml` always; `.clang-format` always;
 `.clang-tidy` with `--enable-clang-tidy`; `CMakeLists.txt` + `src/main.cpp`
-with `--enable-cmake`; `conanfile.py` with `--enable-conan`.
+(C++) or `src/main.c` (C) with `--enable-cmake`; `conanfile.py` with
+`--enable-conan`; `.metis.lock` and `.metis/cache/sources/` always.
 With `--enable-compiler-checks`, `.metis.toml` gains `[[checks]]`
 entries that syntax-check each file with your compiler (`g++ -std=c++20 -Wall
--Wextra -Wpedantic [-Werror] -fsyntax-only ...`). `--compiler-debug-and-release`
-emits two checks (`-O0 -g -D_DEBUG` / `-O2 -DNDEBUG`) instead of one.
+-Wextra -Wpedantic [-Werror] -fsyntax-only ...`; C projects use `gcc -std=c17`
+and `*.c`/`*.h` patterns). `--compiler-debug-and-release` emits two checks
+(`-O0 -g -D_DEBUG` / `-O2 -DNDEBUG`) instead of one.
 With `--enable-security-checks`, `.metis.toml` gains `metis-security` (hardcoded
 secrets / dangerous functions) and `metis-dep-security` (dependency vulnerability
 scan) checks.
+
+C projects write `language = "c"` and `c_standard = "<cmake-c-standard>"` to
+`.metis.toml` (generated C manifests omit `cxx_standard`). Their lock target
+uses the C triplet (`...-c<standard>`) and `c_standard`. Invalid `--language`,
+`--cmake-c-standard`, or `--compiler-c-standard` values fail with
+`INVALID_ARGUMENTS` and write no files. In the interactive wizard, a language
+prompt (`c`/`cpp`, default `cpp`) follows the project name; choosing `c`
+defaults the compiler prompt to `gcc` and offers C standards `99|11|17|23`
+(default `17`).
 
 ## run
 
@@ -110,6 +124,9 @@ uses the cache. Pass `--no-cache` to disable caching on a diff run.
 ```toml
 [project]
 name = "my-project"
+language = "cpp"          # "cpp" (default) or "c"
+cxx_standard = "20"       # C++ projects
+# c_standard = "17"       # C projects: "99", "11", "17", or "23"
 
 [[checks]]
 name = "clang-format"
@@ -128,6 +145,10 @@ github_actions = false   # also write .github/workflows on `install`
 parallel = true
 ```
 
+- `[project]`: `language` defaults to `"cpp"` (`c++`/`cxx` normalize to
+  `cpp`; `c` selects C). Existing manifests without `language` load as C++.
+  C projects validate `c_standard` (`99`, `11`, `17`, or `23`, default `17`)
+  and do not validate `cxx_standard`.
 - `[[checks]]`: `name` (unique), `description`, `enabled` (`false` skips the
   check), `command`, `args`, `patterns` (glob matched against file paths),
   `timeout` (seconds), `severity` (`error`/`warning`/`info`). Checks run in

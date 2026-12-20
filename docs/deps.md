@@ -1,11 +1,11 @@
 # Dependency Management
 
-metis supports adding external C++ dependencies to your project via CMake [FetchContent](https://cmake.org/cmake/help/latest/module/FetchContent.html). Dependencies are declared during `metis init` and validated before any files are created.
+metis supports adding external C and C++ dependencies to your project via CMake [FetchContent](https://cmake.org/cmake/help/latest/module/FetchContent.html). Dependencies are declared during `metis init` and validated before any files are created.
 
-Once a project is initialized, the `metis deps` subcommand inspects and manages the live dependency manifests (CMake FetchContent, `conanfile.py`, or `vcpkg.json`) in the current repository.
+Once a project is initialized, the `metis deps` subcommand inspects and manages the live dependency manifests (CMake FetchContent, `conanfile.py`, or `vcpkg.json`) in the current repository. Deterministic manifest dependencies can be locked and verified with `metis deps lock` and `metis deps verify`.
 
 ```bash
-metis deps [OPTIONS]
+metis deps [lock|verify] [OPTIONS]
 ```
 
 ---
@@ -66,6 +66,86 @@ metis deps --remove fmt
   - `cmake` edits `CMakeLists.txt` (`FetchContent_Declare` / `FetchContent_MakeAvailable`)
 - When `--source` is omitted, the operation applies to **every** manifest that contains the dependency.
 - `--update` and `--add` require both a name and a version; `--remove` takes only a name.
+
+---
+
+## Deterministic Dependencies: Lock and Verify
+
+Declare pinned dependencies in `.metis.toml`:
+
+```toml
+[[dependencies]]
+name = "fmt"
+source = "git"
+url = "https://github.com/fmtlib/fmt.git"
+ref = "11.0.2"
+
+[[dependencies]]
+name = "zlib"
+source = "url"
+url = "https://zlib.net/zlib-1.3.1.tar.gz"
+sha256 = "9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23"
+```
+
+- `name` must start with a letter or underscore and contain only letters, digits, `_`, `.`, `+`, or `-`; names must be unique.
+- `source` is `git` or `url`.
+- `url` is required for both sources.
+- `ref` is required for `git` dependencies.
+- `sha256` is required for `url` dependencies and must be 64 lowercase hex characters.
+
+### `metis deps lock`
+
+`metis deps lock` resolves each `git` ref to a commit, fetches sources into
+`.metis/cache/sources/`, hashes the fetched tree or file, and writes:
+
+- `.metis.lock`: deterministic lockfile with packages sorted by name and no timestamps.
+- `.metis/deps.cmake`: generated `FetchContent` declarations pointing at the cache.
+
+The lockfile `[target]` records the project target triplet and standard. For a
+C++ project:
+
+```toml
+[target]
+triplet = "linux-x86_64-glibc-dynamic-cxx20"
+os = "linux"
+arch = "x86_64"
+libc = "glibc"
+crt = "dynamic"
+cxx_standard = "20"
+```
+
+For a C project (`language = "c"`, `c_standard = "17"`):
+
+```toml
+[target]
+triplet = "linux-x86_64-glibc-dynamic-c17"
+os = "linux"
+arch = "x86_64"
+libc = "glibc"
+crt = "dynamic"
+language = "c"
+c_standard = "17"
+```
+
+C triplets use the `-c<standard>` suffix; C++ triplets use `-cxx<standard>`.
+`metis init` writes an initial `.metis.lock` and cache skeleton using the
+project language and standard.
+
+### `metis deps verify`
+
+`metis deps verify` checks the lockfile and cache offline:
+
+- `.metis.lock` exists and is readable.
+- The detected target triplet matches the lock target. Changing `language`,
+  `c_standard`, or `cxx_standard` causes a triplet mismatch.
+- Manifest and lock dependencies match (names, sources, URLs, refs, and sha256).
+- Cached git trees and URL files exist and match the locked commit and hash;
+  dirty git cache worktrees fail verification.
+
+Lockfiles without a `language` field load as C++ for backwards compatibility.
+`deps lock` errors exit `1`; `deps verify` errors print `Error: ...` to stderr
+and exit `6`. On success, `deps verify` prints `Dependencies verified` and exits
+`0`.
 
 ---
 
