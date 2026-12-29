@@ -65,37 +65,20 @@ bool generate_and_write(metis::domain::ports::IFileSystem& fs, InitResult& resul
   }
 }
 
-}  // namespace
-
-InitResult InitUseCase::execute(const std::filesystem::path& cwd, const InitOptions& opts) {
-  InitResult result;
-  std::string project_name =
-      opts.project_name.empty() ? cwd.filename().string() : opts.project_name;
-
-  // Write .metis.toml
-  auto config_path = cwd / ".metis.toml";
-  std::string config_content;
-  // Resolve repo root for relative path references in config.
-  // e.g. .clang-tidy path in the clang-tidy check args.
-  // Falls back to cwd if not in a git repo.
-  std::filesystem::path repo_root = cwd;
-
-  try {
-    repo_root = config_repo_->find_git_root();
-  } catch (const std::exception&) {  // NOLINT: fallback to cwd if not in a git repo
-  }
-
+std::string build_project_config(const InitOptions& opts, const std::string& project_name,
+                                 const std::filesystem::path& repo_root, std::string& language,
+                                 std::string& c_standard) {
   const std::string normalized_language = domain::config::normalize_language(opts.language);
-  const std::string language = normalized_language.empty() ? "cpp" : normalized_language;
-  const bool is_c = language == "c";
+  language = normalized_language.empty() ? "cpp" : normalized_language;
   const std::string normalized_c_standard =
       domain::config::normalize_c_standard(opts.cmake_c_standard);
-  const std::string c_standard = normalized_c_standard.empty() ? "17" : normalized_c_standard;
+  c_standard = normalized_c_standard.empty() ? "17" : normalized_c_standard;
   const std::string normalized_compiler_c_standard =
       domain::config::normalize_c_standard(opts.compiler_c_standard);
   const std::string compiler_c_standard =
       normalized_compiler_c_standard.empty() ? "17" : normalized_compiler_c_standard;
 
+  std::string config_content;
   if (opts.enable_clang_tidy) {
     config_content = domain::config::generate_default_config_with_tidy(
         project_name, opts.style, opts.tidy_preset, repo_root, "20", language, c_standard);
@@ -103,63 +86,126 @@ InitResult InitUseCase::execute(const std::filesystem::path& cwd, const InitOpti
     config_content = domain::config::generate_default_config(project_name, opts.style, repo_root,
                                                              "20", language, c_standard);
   }
-
   if (opts.enable_compiler_checks) {
     config_content += domain::config::generate_compiler_checks(
         opts.compiler, opts.compiler_cpp_standard, opts.compiler_warnings, opts.compiler_werror,
         opts.compiler_debug_and_release, language, compiler_c_standard);
   }
-
   if (opts.enable_security_checks) {
     config_content += domain::config::generate_security_checks_config();
   }
+  return config_content;
+}
 
-  if (!write_or_fail(*file_system_, result, config_path, config_content)) {
-    return result;
-  }
-  result.project_config_path = config_path.string();
-
-  // Write .metis.lock and the source cache skeleton.
+bool scaffold_lockfile(metis::domain::ports::IFileSystem& fs,
+                       metis::domain::ports::ITripletDetector& detector,
+                       const std::filesystem::path& cwd, const std::string& language, bool is_c,
+                       const std::string& c_standard, const std::string& cmake_cpp_standard,
+                       InitResult& result) {
   try {
-    const auto normalized = domain::config::normalize_cxx_standard(opts.cmake_cpp_standard);
+    const auto normalized = domain::config::normalize_cxx_standard(cmake_cpp_standard);
+    const std::string cxx_standard = normalized.empty() ? "20" : normalized;
     domain::Lockfile lock;
     lock.version = 1;
-    lock.target =
-        detector_->detect(language, is_c ? c_standard : (normalized.empty() ? "20" : normalized));
+    lock.target = detector.detect(language, is_c ? c_standard : cxx_standard);
     const auto lock_path = cwd / ".metis.lock";
-    infrastructure::TomlLockfileRepository lock_repo(*file_system_);
+    infrastructure::TomlLockfileRepository lock_repo(fs);
     if (!lock_repo.save(lock_path, lock)) {
       result.error_message = "Failed to create " + lock_path.string();
-      return result;
+      return false;
     }
     result.lockfile_path = lock_path.string();
 
     const auto cache_dir = cwd / ".metis" / "cache";
     const auto sources_dir = cache_dir / "sources";
-    if (!file_system_->create_directories(sources_dir)) {
+    if (!fs.create_directories(sources_dir)) {
       result.error_message = "Failed to create " + sources_dir.string();
-      return result;
+      return false;
     }
-    if (!write_or_fail(*file_system_, result, cache_dir / ".gitignore", "*\n!.gitignore\n")) {
-      return result;
-    }
+    return write_or_fail(fs, result, cache_dir / ".gitignore", "*\n!.gitignore\n");
   } catch (const std::exception& e) {
     result.error_message = std::string("Failed to scaffold dependency lock: ") + e.what();
+    return false;
+  }
+}
+
+bool write_source_file(metis::domain::ports::IFileSystem& fs, InitResult& result,
+                       const std::filesystem::path& cwd, bool is_c) {
+  const auto src_dir = cwd / "src";
+  try {
+    if (!fs.exists(src_dir) && !fs.create_directories(src_dir)) {
+      result.error_message = "Failed to create src/ directory";
+      return false;
+    }
+  } catch (const std::exception& e) {
+    result.error_message = std::string("Failed to create src/ directory: ") + e.what();
+    return false;
+  }
+
+  const auto main_path = src_dir / (is_c ? "main.c" : "main.cpp");
+  constexpr std::string_view main_cpp_content = R"(#include <iostream>
+
+int main() {
+    std::cout << "metis says wello" << std::endl;
+    return 0;
+}
+  )";
+  constexpr std::string_view main_c_content = R"(#include <stdio.h>
+
+int main(void) {
+    puts("metis says wello");
+    return 0;
+}
+)";
+  const std::string main_content(is_c ? main_c_content : main_cpp_content);
+  if (!write_or_fail(fs, result, main_path, main_content)) {
+    return false;
+  }
+  result.src_path = main_path.string();
+  return true;
+}
+
+}  // namespace
+
+InitResult InitUseCase::execute(const std::filesystem::path& cwd, const InitOptions& opts) {
+  InitResult result;
+  std::string project_name =
+      opts.project_name.empty() ? cwd.filename().string() : opts.project_name;
+
+  // Resolve repo root for relative path references in config.
+  // e.g. .clang-tidy path in the clang-tidy check args.
+  // Falls back to cwd if not in a git repo.
+  std::filesystem::path repo_root = cwd;
+  try {
+    repo_root = config_repo_->find_git_root();
+  } catch (const std::exception&) {  // NOLINT: fallback to cwd if not in a git repo
+  }
+
+  std::string language;
+  std::string c_standard;
+  const auto config_path = cwd / ".metis.toml";
+  const std::string config_content =
+      build_project_config(opts, project_name, repo_root, language, c_standard);
+  if (!write_or_fail(*file_system_, result, config_path, config_content)) {
+    return result;
+  }
+  result.project_config_path = config_path.string();
+
+  const bool is_c = language == "c";
+  if (!scaffold_lockfile(*file_system_, *detector_, cwd, language, is_c, c_standard,
+                         opts.cmake_cpp_standard, result)) {
     return result;
   }
 
-  // Write .clang-format
-  auto clang_path = cwd / ".clang-format";
-  const auto clang_ok = generate_and_write(*file_system_, result, clang_path, ".clang-format", [&] {
-    return generators::generate_clang_format(opts.style, opts.indent_width, opts.column_limit,
-                                             opts.pointer_alignment, opts.brace_style);
-  });
-  if (!clang_ok) {
+  const auto clang_path = cwd / ".clang-format";
+  if (!generate_and_write(*file_system_, result, clang_path, ".clang-format", [&] {
+        return generators::generate_clang_format(opts.style, opts.indent_width, opts.column_limit,
+                                                 opts.pointer_alignment, opts.brace_style);
+      })) {
     return result;
   }
   result.tooling_config_path = clang_path.string();
 
-  // Write .clang-tidy
   if (opts.enable_clang_tidy) {
     const auto tidy_path = cwd / ".clang-tidy";
     if (!generate_and_write(*file_system_, result, tidy_path, ".clang-tidy", [&] {
@@ -170,42 +216,10 @@ InitResult InitUseCase::execute(const std::filesystem::path& cwd, const InitOpti
     }
   }
 
-  // Write src/main.cpp (or src/main.c for C projects).
-  if (opts.generate_source) {
-    const auto src_dir = cwd / "src";
-    try {
-      if (!file_system_->exists(src_dir) && !file_system_->create_directories(src_dir)) {
-        result.error_message = "Failed to create src/ directory";
-        return result;
-      }
-    } catch (const std::exception& e) {
-      result.error_message = std::string("Failed to create src/ directory: ") + e.what();
-      return result;
-    }
-
-    const auto main_path = src_dir / (is_c ? "main.c" : "main.cpp");
-    constexpr std::string_view main_cpp_content = R"(#include <iostream>
-
-int main() {
-    std::cout << "metis says wello" << std::endl;
-    return 0;
-}
-  )";
-    constexpr std::string_view main_c_content = R"(#include <stdio.h>
-
-int main(void) {
-    puts("metis says wello");
-    return 0;
-}
-)";
-    const std::string main_content(is_c ? main_c_content : main_cpp_content);
-    if (!write_or_fail(*file_system_, result, main_path, main_content)) {
-      return result;
-    }
-    result.src_path = main_path.string();
+  if (opts.generate_source && !write_source_file(*file_system_, result, cwd, is_c)) {
+    return result;
   }
 
-  // Write CMakeLists.txt
   if (opts.enable_cmake) {
     const auto cmake_path = cwd / "CMakeLists.txt";
     if (!generate_and_write(*file_system_, result, cmake_path, "CMakeLists.txt", [&] {
@@ -219,7 +233,6 @@ int main(void) {
     result.cmake_config_path = cmake_path.string();
   }
 
-  // Write conanfile.py
   if (opts.enable_conan) {
     const auto conan_path = cwd / "conanfile.py";
     if (!generate_and_write(*file_system_, result, conan_path, "conanfile.py", [&] {

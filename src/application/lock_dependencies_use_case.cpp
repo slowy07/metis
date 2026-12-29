@@ -5,7 +5,9 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 #include "metis/domain/lockfile.hpp"
 #include "metis/generators/deps_cmake_generator.hpp"
@@ -18,6 +20,119 @@ namespace {
 std::string url_filename(const std::string& url) {
   const auto slash = url.rfind('/');
   return slash == std::string::npos ? url : url.substr(slash + 1);
+}
+
+bool matches_previous(const domain::Lockfile& previous, const domain::config::DependencySpec& dep,
+                      std::string_view commit, std::string_view sha256) {
+  return std::ranges::any_of(previous.packages, [&](const auto& pkg) {
+    return pkg.name == dep.name && pkg.commit == commit && pkg.sha256 == sha256;
+  });
+}
+
+bool git_cache_reusable(domain::ports::ISourceFetcher& fetcher,
+                        domain::ports::IFileSystem& file_system, const std::filesystem::path& dir,
+                        const domain::config::DependencySpec& dep, const std::string& commit,
+                        const std::optional<domain::Lockfile>& previous) {
+  if (!file_system.exists(dir)) {
+    return false;
+  }
+  try {
+    if (fetcher.git_head(dir) != commit || !fetcher.git_is_clean(dir)) {
+      return false;
+    }
+    const std::string current_hash = fetcher.hash_git_tree(dir, commit);
+    return previous.has_value() && matches_previous(*previous, dep, commit, current_hash);
+  } catch (const std::exception&) {
+    return false;
+  }
+}
+
+domain::LockedPackage lock_git_package(domain::ports::ISourceFetcher& fetcher,
+                                       domain::ports::IFileSystem& file_system,
+                                       const std::filesystem::path& cache_root,
+                                       const domain::config::DependencySpec& dep,
+                                       const std::optional<domain::Lockfile>& previous,
+                                       std::vector<std::string>& messages) {
+  domain::LockedPackage pkg;
+  pkg.name = dep.name;
+  pkg.source = dep.source;
+  pkg.url = dep.url;
+
+  const std::string commit = fetcher.resolve_git_commit(dep.url, dep.ref);
+  const auto dir = cache_root / (dep.name + "-" + commit.substr(0, 12));
+  pkg.ref = dep.ref;
+  pkg.commit = commit;
+
+  if (!git_cache_reusable(fetcher, file_system, dir, dep, commit, previous)) {
+    if (file_system.exists(dir)) {
+      fetcher.remove_tree(dir);
+    }
+    fetcher.fetch_git(dep.url, commit, dir);
+  }
+  pkg.sha256 = fetcher.hash_git_tree(dir, commit);
+  pkg.path = ".metis/cache/sources/" + dir.filename().string();
+  messages.push_back(dep.name + " " + commit.substr(0, 12));
+  return pkg;
+}
+
+bool url_cache_reusable(domain::ports::ISourceFetcher& fetcher,
+                        domain::ports::IFileSystem& file_system, const std::filesystem::path& file,
+                        std::string_view expected_sha256) {
+  if (!file_system.exists(file)) {
+    return false;
+  }
+  try {
+    return fetcher.hash_file(file) == expected_sha256;
+  } catch (const std::exception&) {
+    return false;
+  }
+}
+
+domain::LockedPackage lock_url_package(domain::ports::ISourceFetcher& fetcher,
+                                       domain::ports::IFileSystem& file_system,
+                                       const std::filesystem::path& cache_root,
+                                       const domain::config::DependencySpec& dep,
+                                       std::vector<std::string>& messages) {
+  domain::LockedPackage pkg;
+  pkg.name = dep.name;
+  pkg.source = dep.source;
+  pkg.url = dep.url;
+
+  const auto dir = cache_root / (dep.name + "-" + dep.sha256.substr(0, 12));
+  const auto file = dir / url_filename(dep.url);
+  pkg.sha256 = dep.sha256;
+  pkg.path = ".metis/cache/sources/" + dir.filename().string();
+
+  if (!url_cache_reusable(fetcher, file_system, file, dep.sha256)) {
+    if (file_system.exists(dir)) {
+      fetcher.remove_tree(dir);
+    }
+    if (!file_system.create_directories(dir)) {
+      throw std::runtime_error("failed to create " + dir.string());
+    }
+    fetcher.fetch_url(dep.url, file);
+    const std::string actual = fetcher.hash_file(file);
+    if (actual != dep.sha256) {
+      throw std::runtime_error("sha256 mismatch for " + dep.name + ": expected " + dep.sha256 +
+                               ", got " + actual);
+    }
+  }
+  messages.push_back(dep.name + " " + dep.sha256.substr(0, 12));
+  return pkg;
+}
+
+void write_lock_outputs(infrastructure::TomlLockfileRepository& repo,
+                        domain::ports::IFileSystem& file_system,
+                        const std::filesystem::path& project_root,
+                        const std::filesystem::path& lock_path,
+                        const std::filesystem::path& cmake_path, const domain::Lockfile& lock) {
+  if (!repo.save(lock_path, lock)) {
+    throw std::runtime_error("failed to write " + lock_path.string());
+  }
+  if (!file_system.create_directories(project_root / ".metis") ||
+      !file_system.write_file(cmake_path, generators::generate_deps_cmake(lock))) {
+    throw std::runtime_error("failed to write " + cmake_path.string());
+  }
 }
 
 }  // namespace
@@ -54,88 +169,17 @@ LockDependenciesResult LockDependenciesUseCase::execute(const domain::config::Pr
     }
 
     for (const auto& dep : cfg.dependencies) {
-      domain::LockedPackage pkg;
-      pkg.name = dep.name;
-      pkg.source = dep.source;
-      pkg.url = dep.url;
-
-      if (dep.source == "git") {
-        const std::string commit = fetcher_->resolve_git_commit(dep.url, dep.ref);
-        const auto dir = cache_root / (dep.name + "-" + commit.substr(0, 12));
-        pkg.ref = dep.ref;
-        pkg.commit = commit;
-
-        bool reuse = false;
-        if (file_system_->exists(dir)) {
-          try {
-            if (fetcher_->git_head(dir) == commit && fetcher_->git_is_clean(dir)) {
-              const std::string current_hash = fetcher_->hash_git_tree(dir, commit);
-              if (previous.has_value()) {
-                for (const auto& old_pkg : previous->packages) {
-                  if (old_pkg.name == dep.name && old_pkg.commit == commit &&
-                      old_pkg.sha256 == current_hash) {
-                    reuse = true;
-                    break;
-                  }
-                }
-              }
-            }
-          } catch (const std::exception&) {
-            reuse = false;
-          }
-        }
-        if (!reuse) {
-          if (file_system_->exists(dir)) {
-            fetcher_->remove_tree(dir);
-          }
-          fetcher_->fetch_git(dep.url, commit, dir);
-        }
-        pkg.sha256 = fetcher_->hash_git_tree(dir, commit);
-        pkg.path = ".metis/cache/sources/" + dir.filename().string();
-        result.messages.push_back(dep.name + " " + commit.substr(0, 12));
-      } else {
-        const auto dir = cache_root / (dep.name + "-" + dep.sha256.substr(0, 12));
-        const auto file = dir / url_filename(dep.url);
-        pkg.sha256 = dep.sha256;
-        pkg.path = ".metis/cache/sources/" + dir.filename().string();
-
-        bool reuse = false;
-        if (file_system_->exists(file)) {
-          try {
-            reuse = fetcher_->hash_file(file) == dep.sha256;
-          } catch (const std::exception&) {
-            reuse = false;
-          }
-        }
-        if (!reuse) {
-          if (file_system_->exists(dir)) {
-            fetcher_->remove_tree(dir);
-          }
-          if (!file_system_->create_directories(dir)) {
-            throw std::runtime_error("failed to create " + dir.string());
-          }
-          fetcher_->fetch_url(dep.url, file);
-          const std::string actual = fetcher_->hash_file(file);
-          if (actual != dep.sha256) {
-            throw std::runtime_error("sha256 mismatch for " + dep.name + ": expected " +
-                                     dep.sha256 + ", got " + actual);
-          }
-        }
-        result.messages.push_back(dep.name + " " + dep.sha256.substr(0, 12));
-      }
+      domain::LockedPackage pkg =
+          dep.source == "git"
+              ? lock_git_package(*fetcher_, *file_system_, cache_root, dep, previous,
+                                 result.messages)
+              : lock_url_package(*fetcher_, *file_system_, cache_root, dep, result.messages);
       lock.packages.push_back(std::move(pkg));
     }
 
-    std::stable_sort(lock.packages.begin(), lock.packages.end(),
-                     [](const auto& a, const auto& b) { return a.name < b.name; });
-
-    if (!repo.save(lock_path, lock)) {
-      throw std::runtime_error("failed to write " + lock_path.string());
-    }
-    if (!file_system_->create_directories(project_root / ".metis") ||
-        !file_system_->write_file(cmake_path, generators::generate_deps_cmake(lock))) {
-      throw std::runtime_error("failed to write " + cmake_path.string());
-    }
+    std::ranges::stable_sort(lock.packages,
+                             [](const auto& a, const auto& b) { return a.name < b.name; });
+    write_lock_outputs(repo, *file_system_, project_root, lock_path, cmake_path, lock);
 
     result.success = true;
     result.lock_path = lock_path.string();
