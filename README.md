@@ -68,10 +68,10 @@ metis run --all-files
 | `generate-gha` | Write GitHub Actions workflow to `.github/workflows/metis.yml` |
 | `generate-gitlab` | Write GitLab CI workflow to `.gitlab-ci.yml` |
 | `toolchain install` | Install a C/C++ toolchain through the system package manager (`metis toolchain install gcc@13 [--dry-run]`) |
-| `test` | Run ctest and optional coverage checks |
+| `test` | Build with Ninja and a local compiler cache when available, then run ctest and optional coverage checks |
 | `sanitizer` | Run sanitizer checks (ASan, UBSan, TSan, LSan) |
 | `deps` | Check and manage dependencies (Conan, vcpkg, CMake FetchContent): inspect, tree/graph, check updates, add/remove/update, `lock`/`verify` |
-| `build` | Configure and build the project with CMake |
+| `build` | Configure and build with CMake, defaulting to Ninja and a local compiler cache (ccache/sccache) when available |
 | `perf` | Run performance checks (build time, binary size, benchmarks); `--level quick` = binary size only; default: `full` |
 | `--version`, `-v` | Print version and exit |
 | `--help` | Print help and exit |

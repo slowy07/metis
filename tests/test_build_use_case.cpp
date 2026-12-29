@@ -18,15 +18,21 @@ using namespace metis;
 
 struct FakeShell : domain::ports::IShellExecutor {
   std::vector<int> exits{0, 0};
+  std::set<std::string> available{"ninja", "ccache"};
+  std::vector<std::string> commands;
   size_t call = 0;
 
-  std::string exec(const std::string&) override { return {}; }
-  domain::ports::CapturedResult exec_captured(const std::string&) override {
+  std::string exec(const std::string& cmd) override {
+    commands.push_back(cmd);
+    return {};
+  }
+  domain::ports::CapturedResult exec_captured(const std::string& cmd) override {
+    commands.push_back(cmd);
     const int code = call < exits.size() ? exits.at(call) : 0;
     ++call;
     return {.exit_code_ = code, .output_ = ""};
   }
-  bool command_exists(const std::string&) override { return true; }
+  bool command_exists(const std::string& cmd) override { return available.contains(cmd); }
 };
 
 struct FakeFileSystem : domain::ports::IFileSystem {
@@ -54,6 +60,7 @@ struct FakeFileSystem : domain::ports::IFileSystem {
 };
 
 struct Harness {
+  FakeShell* shell;
   FakeFileSystem* fs;
   std::unique_ptr<application::BuildUseCase> use_case;
 };
@@ -61,11 +68,12 @@ struct Harness {
 Harness MakeHarness(std::vector<int> exits = {0, 0}) {
   auto shell = std::make_unique<FakeShell>();
   shell->exits = std::move(exits);
+  auto* shell_ptr = shell.get();
   auto fs = std::make_unique<FakeFileSystem>();
   fs->files_[fs::path("/proj") / "CMakeLists.txt"] = "project(x)\n";
   auto* fs_ptr = fs.get();
   auto use_case = std::make_unique<application::BuildUseCase>(std::move(shell), std::move(fs));
-  return Harness{fs_ptr, std::move(use_case)};
+  return Harness{shell_ptr, fs_ptr, std::move(use_case)};
 }
 
 }  // namespace
@@ -101,4 +109,57 @@ TEST(BuildUseCaseTest, FailedBuildCopiesNothing) {
   EXPECT_FALSE(result.success);
   EXPECT_TRUE(result.compile_commands_path.empty());
   EXPECT_FALSE(h.fs->files_.contains(fs::path("/proj") / "compile_commands.json"));
+}
+
+TEST(BuildUseCaseTest, UsesNinjaAndCompilerCacheByDefault) {
+  Harness h = MakeHarness();
+
+  auto result = h.use_case->execute("/proj", "build", false, false, 4);
+
+  ASSERT_TRUE(result.success);
+  ASSERT_EQ(h.shell->commands.size(), 2u);
+  EXPECT_NE(h.shell->commands.at(0).find("cmake -G Ninja -B '/proj/build' -S '/proj'"),
+            std::string::npos);
+  EXPECT_NE(h.shell->commands.at(0).find("-DCMAKE_C_COMPILER_LAUNCHER=ccache"), std::string::npos);
+  EXPECT_NE(h.shell->commands.at(0).find("-DCMAKE_CXX_COMPILER_LAUNCHER=ccache"),
+            std::string::npos);
+  EXPECT_EQ(h.shell->commands.at(1), "cmake --build '/proj/build' --parallel 4");
+}
+
+TEST(BuildUseCaseTest, FallsBackWhenNinjaAndCacheAreMissing) {
+  Harness h = MakeHarness();
+  h.shell->available.clear();
+
+  auto result = h.use_case->execute("/proj", "build", false, false, 4);
+
+  ASSERT_TRUE(result.success);
+  ASSERT_EQ(h.shell->commands.size(), 2u);
+  EXPECT_EQ(h.shell->commands.at(0).find("-G "), std::string::npos);
+  EXPECT_EQ(h.shell->commands.at(0).find("COMPILER_LAUNCHER"), std::string::npos);
+}
+
+TEST(BuildUseCaseTest, UsesSccacheWhenCcacheIsMissing) {
+  Harness h = MakeHarness();
+  h.shell->available = {"sccache"};
+
+  auto result = h.use_case->execute("/proj", "build", false, false, 4);
+
+  ASSERT_TRUE(result.success);
+  ASSERT_EQ(h.shell->commands.size(), 2u);
+  EXPECT_EQ(h.shell->commands.at(0).find("-G "), std::string::npos);
+  EXPECT_NE(h.shell->commands.at(0).find("-DCMAKE_C_COMPILER_LAUNCHER=sccache"), std::string::npos);
+}
+
+TEST(BuildUseCaseTest, PreservesExistingCmakeGenerator) {
+  Harness h = MakeHarness();
+  h.fs->files_[fs::path("/proj") / "build" / "CMakeCache.txt"] =
+      "CMAKE_GENERATOR:INTERNAL=Unix Makefiles\n";
+
+  auto result = h.use_case->execute("/proj", "build", false, false, 4);
+
+  ASSERT_TRUE(result.success);
+  ASSERT_EQ(h.shell->commands.size(), 2u);
+  EXPECT_EQ(h.shell->commands.at(0).find("-G Ninja"), std::string::npos);
+  EXPECT_NE(h.shell->commands.at(0).find("-DCMAKE_CXX_COMPILER_LAUNCHER=ccache"),
+            std::string::npos);
 }

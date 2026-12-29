@@ -1363,6 +1363,8 @@ int main(int argc, char** argv) {
                           "Options:\n"
                           "  --coverage               Enable coverage reporting\n"
                           "  --verbose, -V            Show detailed output\n\n"
+                          "Configures and builds with Ninja (when available) and a local\n"
+                          "compiler cache (ccache or sccache, when available) before ctest.\n\n"
                           "Configuration (.metis.toml):\n"
                           "  [test]\n"
                           "    build_dir          = \"build\"      # Build directory for tests\n"
@@ -1379,7 +1381,10 @@ int main(int argc, char** argv) {
                           "  --build-dir <dir>        Build directory [default: build]\n"
                           "  --clean                  Clean before build\n"
                           "  --verbose, -V            Show detailed output\n"
-                          "  -j, --jobs <n>           Parallel build jobs\n");
+                          "  -j, --jobs <n>           Parallel build jobs\n\n"
+                          "Uses Ninja (when available) and a local compiler cache\n"
+                          "(ccache or sccache, when available). Existing build directories\n"
+                          "keep their configured generator.\n");
 
   app.set_subcommand_help("sanitizer",
                           "Usage:\n"

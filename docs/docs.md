@@ -631,7 +631,7 @@ Subcommands:
         metis install-compiler --compiler clang --dry-run
 
   test
-      Run ctest and optional coverage checks.
+      Configure, build, and run ctest with optional coverage checks.
 
       Options:
         --coverage
@@ -654,7 +654,9 @@ Subcommands:
         metis sanitizer --verbose
 
   build
-      Configure and build the project with CMake.
+      Configure and build the project with CMake. Uses Ninja when available,
+      preserves an existing build directory generator, and enables ccache or
+      sccache via CMAKE_C/CXX_COMPILER_LAUNCHER when available.
 
       Usage:
         metis build

@@ -9,6 +9,7 @@
 #include <string>
 
 #include "fmt/format.h"
+#include "metis/application/cmake_build.hpp"
 #include "metis/domain/error_codes.hpp"
 #include "metis/util.hpp"
 
@@ -23,17 +24,44 @@ TestResult TestChecksUseCase::execute(const domain::config::ProjectConfig& cfg,
   TestResult result;
 
   auto build_dir = repo_root / cfg.test.build_dir;
+  auto cmake_lists = repo_root / "CMakeLists.txt";
 
-  if (!file_system_->exists(build_dir)) {
-    result.output = fmt::format(
-        "[ERROR] Build Directory does not exists: {}\n"
-        "Run `cmake -B {} -S . && cmake --build {}` first\n",
-        build_dir.string(), cfg.test.build_dir, cfg.test.build_dir);
-
+  if (!file_system_->exists(cmake_lists)) {
+    result.output = fmt::format("[ERROR] No CMakeLists.txt found in {}\n", repo_root.string());
     return result;
   }
 
+  const bool preserve_existing_generator = file_system_->exists(build_dir / "CMakeCache.txt");
+  const auto tools = detect_cmake_build_tools(*shell_);
+  const std::string configure_cmd =
+      cmake_configure_command(preserve_existing_generator, repo_root, build_dir, tools);
+
+  if (verbose) {
+    result.output += fmt::format("$ {}\n", configure_cmd);
+  }
+
+  auto configure_result = shell_->exec_captured(configure_cmd);
+  result.output += configure_result.output_;
+  if (configure_result.exit_code_ != 0) {
+    result.output += "\n[ERROR] CMake configuration failed\n";
+    return result;
+  }
+
+  const std::string build_cmd = cmake_build_command(build_dir, false, 0);
+  if (verbose) {
+    result.output += fmt::format("$ {}\n", build_cmd);
+  }
+
+  auto build_result = shell_->exec_captured(build_cmd);
+  result.output += build_result.output_;
+  if (build_result.exit_code_ != 0) {
+    result.output += "\n[ERROR] Build failed\n";
+    return result;
+  }
+
+  const std::string build_output = result.output;
   result = run_ctest(build_dir, verbose, cfg.test.timeout);
+  result.output = build_output + result.output;
 
   if (!result.success) {
     return result;

@@ -8,9 +8,9 @@
 #include <string>
 #include <utility>
 
+#include "metis/application/cmake_build.hpp"
 #include "metis/domain/ports/file_system.hpp"
 #include "metis/domain/ports/shell_executor.hpp"
-#include "metis/util.hpp"
 
 namespace metis::application {
 
@@ -32,10 +32,13 @@ BuildResult BuildUseCase::execute(const std::filesystem::path& repo_root,
     return result;
   }
 
+  const bool preserve_existing_generator = file_system_->exists(full_build_dir / "CMakeCache.txt");
+  const auto tools = detect_cmake_build_tools(*shell_);
+
   {
     auto start = std::chrono::steady_clock::now();
-    std::string cmd = "cmake -B " + util::shell_escape(full_build_dir.string()) + " -S " +
-                      util::shell_escape(repo_root.string());
+    std::string cmd =
+        cmake_configure_command(preserve_existing_generator, repo_root, full_build_dir, tools);
 
     if (verbose) {
       result.output += fmt::format("$ {}\n", cmd);
@@ -56,15 +59,7 @@ BuildResult BuildUseCase::execute(const std::filesystem::path& repo_root,
 
   {
     auto start = std::chrono::steady_clock::now();
-    std::string cmd = "cmake --build " + util::shell_escape(full_build_dir.string());
-
-    if (clean) {
-      cmd += " --clean-first";
-    }
-
-    if (jobs > 0) {
-      cmd += " --parallel " + std::to_string(jobs);
-    }
+    std::string cmd = cmake_build_command(full_build_dir, clean, jobs);
 
     if (verbose) {
       result.output += fmt::format("$ {}\n", cmd);

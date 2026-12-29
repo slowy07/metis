@@ -26,10 +26,10 @@ Exit code `0` = all checks passed, non-zero = at least one failed.
 | `generate-gha` | Write `.github/workflows/metis.yml` |
 | `generate-gitlab` | Write `.gitlab-ci.yml` |
 | `toolchain install` | Install a C/C++ toolchain through the system package manager (`metis toolchain install gcc@13 [--dry-run]`) |
-| `test` | Run ctest and optional coverage checks |
+| `test` | Configure, build (Ninja + local compiler cache when available), and run ctest |
 | `sanitizer` | Run sanitizer checks (ASan, UBSan, TSan, LSan) |
 | `deps` | Check and manage dependencies (Conan, vcpkg, CMake FetchContent): inspect, tree/graph, check updates, add/remove/update; `deps lock` / `deps verify` for deterministic locks |
-| `build` | Configure and build the project with CMake |
+| `build` | Configure and build with CMake (Ninja + local compiler cache when available) |
 | `perf` | Run performance checks (build time, binary size, benchmarks); `--level quick` = binary size only; default: `full` |
 | `-h, --help` / `-v, --version` | Help / version |
 
@@ -175,9 +175,18 @@ build_dir = "build"
 timeout = 0
 ```
 
-`[test]`: `build_dir` is the CMake build directory for `ctest`. `coverage`
-enables coverage reporting. Thresholds are minimum percentages; the check
-fails if any metric falls below.
+`[test]`: `build_dir` is the CMake build directory for `ctest`. `metis test`
+configures and builds it before running tests. `coverage` enables coverage
+reporting. Thresholds are minimum percentages; the check fails if any metric
+falls below.
+
+`metis build` and the build step of `metis test` default to the Ninja generator
+when `ninja` is available, falling back to CMake's default generator otherwise.
+Existing build directories keep their configured generator. Both also pass
+`CMAKE_C_COMPILER_LAUNCHER` and `CMAKE_CXX_COMPILER_LAUNCHER` pointing at
+`ccache` (preferred) or `sccache` when one is in `PATH`; without either tool
+the launch flags are omitted. `metis run` compiler checks use the same detected
+compiler cache.
 
 `[sanitizers]`: `types` accepts `address`, `undefined`, `thread`, `leak`.
 `build_dir` is where the sanitizer build is created. `timeout` is max seconds
@@ -251,7 +260,8 @@ Notes:
   `args = ["--quiet", "--", "-std=c++20", "-Iinclude"]`); source files are
   inserted between them. Without a `--`, files are appended after the options.
 - **compiler checks** compile each file with `-fsyntax-only`, so no object
-  files ever land in the repo.
+  files ever land in the repo. When `ccache` (preferred) or `sccache` is in
+  `PATH`, the compiler command is prefixed with that local compiler cache.
 - Dispatch matches `clang-format`/`clang-tidy`/`cmake`/`git` by **exact
   basename**; `clang-format-17` falls back to a custom shell check. Compilers
   are the exception: `gcc-14` still routes to the compiler check.

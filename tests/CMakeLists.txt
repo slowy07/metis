@@ -22,6 +22,7 @@ set(TEST_SOURCES
   test_build_use_case.cpp
   test_check_cache.cpp
   test_compiler.cpp
+  test_compiler_check.cpp
   test_config_generators.cpp
   test_config_manager.cpp
   test_dependency_checks.cpp

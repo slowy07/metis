@@ -36,6 +36,13 @@ domain::CheckResult CompilerCheck::execute(const std::vector<std::string>& files
     return {.exit_code = 0, .output = {}};
   }
 
+  std::string compiler_cache;
+  if (shell->command_exists("ccache")) {
+    compiler_cache = "ccache";
+  } else if (shell->command_exists("sccache")) {
+    compiler_cache = "sccache";
+  }
+
   // Compilers take one translation unit per invocation; batch is a non-goal.
   int overall_exit = 0;
   std::string accumulated_output;
@@ -43,6 +50,10 @@ domain::CheckResult CompilerCheck::execute(const std::vector<std::string>& files
 
   for (const auto& file : files) {
     std::string full_cmd = command_line({file});
+    if (!compiler_cache.empty()) {
+      full_cmd.insert(0, " ");
+      full_cmd.insert(0, compiler_cache);
+    }
 
     if (verbose) {
       verbose_log += fmt::format("$ {}\n", full_cmd);
